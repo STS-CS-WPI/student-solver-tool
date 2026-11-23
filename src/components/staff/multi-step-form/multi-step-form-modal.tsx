@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { slotToDate } from "@/lib/schedule-selector";
+import type { Slot } from "@/lib/schedule-coverage";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import FormEntryAvailability from "./form-entry-availability";
@@ -79,14 +79,17 @@ const MultiStepFormModal: React.FC<MultiStepFormModalProps> = ({
       setMode("editing");
       toast.success("Previous preferences deleted");
     },
-    onError: (error) => toast.error(error.message),
+    onError: (error) =>
+      toast.error("Failed to reset preferences", {
+        description: error.message,
+      }),
   });
 
   // restore persisted answers into formats expected for each step in form
   const continueEditing = () => {
     if (!savedForm) return;
     setQualifiedSectionIds(savedForm.qualifications.map((q) => q.sectionId));
-    setCurrentTimes(savedForm.timesAvailable.map(slotToDate));
+    setCurrentTimes(savedForm.timesAvailable);
     setCurrentPrefs(
       Object.fromEntries(
         savedForm.preferences.map((p) => [
@@ -102,7 +105,7 @@ const MultiStepFormModal: React.FC<MultiStepFormModalProps> = ({
 
   const [step, setStep] = useState(1);
 
-  const [currentTimes, setCurrentTimes] = useState<Date[]>([]);
+  const [currentTimes, setCurrentTimes] = useState<Slot[]>([]);
   const [currentPrefs, setCurrentPrefs] = useState({});
   const [currentComments, setCurrentComments] = useState("");
 
@@ -117,7 +120,7 @@ const MultiStepFormModal: React.FC<MultiStepFormModalProps> = ({
   const cantEditContainer = (
     <div className="mb-8">
       <h1 className="text-3xl font-bold">
-        Preferences Form is closed for {term.termLetter} Term {term.year}
+        Preferences form is closed for {term.termLetter} term {term.year}
       </h1>
       <p className="text-muted-foreground mt-2">
         The coordinator has locked the form, and edits cannot be made at this
@@ -204,7 +207,7 @@ const MultiStepFormModal: React.FC<MultiStepFormModalProps> = ({
               userId={userId}
               termId={termId}
               prevData={currentTimes}
-              onChange={(times) => setCurrentTimes(times)}
+              onChange={setCurrentTimes}
               onNext={handleNext}
               onBack={handleBack}
             />
@@ -214,7 +217,7 @@ const MultiStepFormModal: React.FC<MultiStepFormModalProps> = ({
               userId={userId}
               termId={termId}
               courses={sections}
-              onChange={(ids) => setQualifiedSectionIds(ids)}
+              onChange={setQualifiedSectionIds}
               prevData={qualifiedSections}
               onNext={handleNext}
               onBack={handleBack}
@@ -228,7 +231,7 @@ const MultiStepFormModal: React.FC<MultiStepFormModalProps> = ({
               courses={sections}
               selectedSectionIds={qualifiedSections}
               prevData={currentPrefs}
-              onChange={(prefs) => setCurrentPrefs(prefs)}
+              onChange={setCurrentPrefs}
               onNext={handleNext}
               onBack={handleBack}
             />
@@ -238,7 +241,7 @@ const MultiStepFormModal: React.FC<MultiStepFormModalProps> = ({
               userId={userId}
               termId={termId}
               prevData={currentComments}
-              onChange={(comments) => setCurrentComments(comments)}
+              onChange={setCurrentComments}
               onSubmit={handleSubmit}
               onBack={handleBack}
             />
