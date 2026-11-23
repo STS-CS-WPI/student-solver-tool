@@ -79,11 +79,27 @@ export const stylesByStatus = {
   },
 } as const;
 
+const renderHourOnlyLabel = (time: Date) => {
+  if (time.getMinutes() !== 0) {
+    return <span />;
+  }
+
+  return (
+    <span>
+      {time.toLocaleTimeString([], {
+        hour: "numeric",
+        hour12: true,
+      })}
+    </span>
+  );
+};
 export function BaseScheduleSelector({
   selection = [],
   numDays = 5,
   minTime = 8,
   maxTime = 22,
+  rowGap = "0px",
+  hourlyChunks = 4,
   startDate = START,
   renderDateLabel = (d: Date) => (
     <div className="text-sm font-medium">{dayLetterFromDate(d)}</div>
@@ -123,9 +139,11 @@ export function BaseScheduleSelector({
       numDays={numDays}
       minTime={minTime}
       maxTime={maxTime}
+      rowGap={rowGap}
+      hourlyChunks={hourlyChunks}
       startDate={startDate}
       renderDateLabel={renderDateLabel}
-      renderTimeLabel={renderTimeLabel}
+      renderTimeLabel={renderHourOnlyLabel}
       renderDateCell={renderDateCell}
       {...rest}
     />
