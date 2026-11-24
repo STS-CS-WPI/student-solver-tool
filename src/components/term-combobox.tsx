@@ -32,6 +32,7 @@ import {
   createContext,
   Suspense,
   useContext,
+  useEffect,
   useMemo,
   useState,
   useSyncExternalStore,
@@ -105,6 +106,12 @@ export function TermProvider({ children }: { children: ReactNode }) {
     [all, active, storedTermId],
   );
   const selectedId = selectedTerm?.id ?? null;
+
+  // Updates the id if there was stale ID
+  useEffect(() => {
+    const id = selectedTerm?.id ?? null;
+    if (selectedId !== id) setSelectedId(id);
+  }, [selectedTerm, selectedId, setSelectedId]);
 
   const value = useMemo(
     () => ({
