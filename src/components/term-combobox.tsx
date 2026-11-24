@@ -98,6 +98,7 @@ export function TermProvider({ children }: { children: ReactNode }) {
     null,
   );
 
+  // Picks the selected term, if not then active, or first term, or null
   const selectedTerm = useMemo(
     () =>
       all.find((term) => term.id === storedTermId) ?? active ?? all[0] ?? null,
