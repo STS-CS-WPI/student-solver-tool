@@ -380,6 +380,14 @@ export const termRoute = createTRPCRouter({
         ctx,
         input: { termId, year, termLetter, sections, replaceExisting },
       }) => {
+        if (replaceExisting && sections.length === 0) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              "Select at least one section to replace the existing sections.",
+          });
+        }
+
         // collect professor names that need resolving (strings only)
         const namesToResolve = Array.from(
           new Set(
@@ -438,23 +446,21 @@ export const termRoute = createTRPCRouter({
           });
           checkSectionImportTerm(term, { year, termLetter });
 
-          if (replaceExisting || data.length > 0) {
-            await tx.section.deleteMany({
-              where: {
-                termId,
-                OR: replaceExisting
-                  ? undefined
-                  : data.map(({ courseCode, courseSection }) => ({
-                      courseCode,
-                      courseSection,
-                    })),
-              },
-            });
-          }
+          if (data.length === 0) return { count: 0 };
 
-          return data.length > 0
-            ? tx.section.createMany({ data })
-            : { count: 0 };
+          await tx.section.deleteMany({
+            where: {
+              termId,
+              OR: replaceExisting
+                ? undefined
+                : data.map(({ courseCode, courseSection }) => ({
+                    courseCode,
+                    courseSection,
+                  })),
+            },
+          });
+
+          return tx.section.createMany({ data });
         });
 
         const unresolvedProfessorNames = namesToResolve.filter(

@@ -223,6 +223,7 @@ function CourseListingApiForm(target: SectionImportTarget) {
   if (!courselistingApi.data) return <LoadingSpinner />;
 
   const { sections } = courselistingApi.data;
+  const isSubmitDisabled = sections.length === 0 || addSectionsApi.isPending;
   const anyProfessorsNotCreatedYet = sections.some(
     (c) => !c.professorIsAllowedOnTerm,
   );
@@ -315,7 +316,7 @@ function CourseListingApiForm(target: SectionImportTarget) {
       </Card>
       <AlertDialog>
         <AlertDialogTrigger asChild>
-          <Button disabled={addSectionsApi.isPending}>Submit</Button>
+          <Button disabled={isSubmitDisabled}>Submit</Button>
         </AlertDialogTrigger>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -331,7 +332,7 @@ function CourseListingApiForm(target: SectionImportTarget) {
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={handleSubmit}
-              disabled={addSectionsApi.isPending}
+              disabled={isSubmitDisabled}
             >
               Continue
             </AlertDialogAction>
