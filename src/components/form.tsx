@@ -33,6 +33,7 @@ import {
   CommandItem,
 } from "./ui/command";
 import { CommandList } from "cmdk";
+import { DateTimePicker } from "./date-time-picker";
 
 type FormControlProps<
   TFieldValues extends FieldValues = FieldValues,
@@ -272,77 +273,22 @@ export const FormCheckbox: FormControlFunc = (props) => {
   );
 };
 
-export const FormDateTimeLocal: FormControlFunc = (props) => {
+function getDateValue(value: unknown): Date | null {
+  return value instanceof Date && !Number.isNaN(value.getTime()) ? value : null;
+}
+
+export const FormDateTimePicker: FormControlFunc<{ label: string }> = (
+  props,
+) => {
   return (
     <FormBase {...props}>
-      {({ value, onChange, ...field }) => (
-        <Input
+      {({ value, ...field }) => (
+        <DateTimePicker
           {...field}
-          type="datetime-local"
-          value={dateToDateTimeLocalValue(value)}
-          onChange={(e) => onChange(dateTimeLocalValueToDate(e.target.value))}
+          value={getDateValue(value)}
+          timeLabel={props.label + " time"}
         />
       )}
     </FormBase>
   );
 };
-
-function pad2(n: number) {
-  return String(n).padStart(2, "0");
-}
-
-// Date -> "YYYY-MM-DDTHH:mm" (LOCAL)
-export function dateToDateTimeLocalValue(d: unknown): string {
-  if (!(d instanceof Date) || Number.isNaN(d.getTime())) return "";
-  const y = d.getFullYear();
-  const m = pad2(d.getMonth() + 1);
-  const day = pad2(d.getDate());
-  const hh = pad2(d.getHours());
-  const mm = pad2(d.getMinutes());
-  return `${y}-${m}-${day}T${hh}:${mm}`;
-}
-
-// "YYYY-MM-DDTHH:mm" -> Date (LOCAL)
-export function dateTimeLocalValueToDate(s: string): Date | null {
-  if (!s) return null;
-
-  // Strictly accept "YYYY-MM-DDTHH:mm"
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(s);
-  if (!match) return null;
-
-  const y = Number(match[1]);
-  const m = Number(match[2]); // 1-12
-  const d = Number(match[3]); // 1-31
-  const hh = Number(match[4]); // 0-23
-  const mm = Number(match[5]); // 0-59
-
-  // Basic range checks (optional but nice)
-  if (
-    !Number.isFinite(y) ||
-    m < 1 ||
-    m > 12 ||
-    d < 1 ||
-    d > 31 ||
-    hh < 0 ||
-    hh > 23 ||
-    mm < 0 ||
-    mm > 59
-  ) {
-    return null;
-  }
-
-  const dt = new Date(y, m - 1, d, hh, mm, 0, 0); // local time
-
-  // Extra guard: reject impossible dates like 2026-02-31
-  if (
-    dt.getFullYear() !== y ||
-    dt.getMonth() !== m - 1 ||
-    dt.getDate() !== d ||
-    dt.getHours() !== hh ||
-    dt.getMinutes() !== mm
-  ) {
-    return null;
-  }
-
-  return dt;
-}

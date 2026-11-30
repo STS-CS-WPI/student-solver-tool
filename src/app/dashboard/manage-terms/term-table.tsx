@@ -6,7 +6,7 @@ import { DataTable } from "@/components/data-table";
 import { RefetchButton } from "@/components/refetch-button";
 import { api } from "@/trpc/react";
 import { createColumns, type TermRow } from "./columns";
-import { CreateTermDialogForm } from "./create-term-form";
+import { TermDialogForm } from "./term-form";
 
 const getTermLabel = (term: TermRow) => term.name;
 
@@ -17,7 +17,7 @@ export function TermTable() {
     () =>
       termStats.map((term) => ({
         ...term,
-        name: `${term.termLetter} ${term.year}`,
+        name: `${term.year} ${term.termLetter}`,
       })),
     [termStats],
   );
@@ -25,7 +25,7 @@ export function TermTable() {
   return (
     <ManagementTableCard
       title="Terms"
-      description="View term participation, deadlines, and activation status."
+      description="View term participation, deadlines, and status."
       actions={<RefetchButton query={termsApi} iconOnly />}
     >
       <DataTable
@@ -47,9 +47,16 @@ export function TermTable() {
                 { value: "false", label: "Inactive" },
               ],
             },
+            {
+              columnId: "published",
+              options: [
+                { value: "true", label: "Published" },
+                { value: "false", label: "Unpublished" },
+              ],
+            },
           ],
         }}
-        renderToolbarActions={() => <CreateTermDialogForm />}
+        renderToolbarActions={() => <TermDialogForm />}
       />
     </ManagementTableCard>
   );

@@ -1,0 +1,189 @@
+"use client";
+
+import { useState, type ComponentProps } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { TermLetter } from "@prisma/client";
+import { Loader2Icon, PlusIcon } from "lucide-react";
+import { useForm } from "react-hook-form";
+import { toast } from "sonner";
+import type { z } from "zod";
+import { FormDateTimePicker, FormInput, FormSelect } from "@/components/form";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { FieldGroup } from "@/components/ui/field";
+import { SelectItem } from "@/components/ui/select";
+import { api } from "@/trpc/react";
+import { createTermInputSchema } from "@/types/form-inputs";
+
+type TermValues = z.output<typeof createTermInputSchema>;
+type EditableTerm = TermValues & { id: string };
+
+function TermFields({
+  term,
+  isPending,
+  onSubmit,
+}: {
+  term?: EditableTerm;
+  isPending: boolean;
+  onSubmit: (values: TermValues) => void;
+}) {
+  const now = new Date();
+  const form = useForm({
+    resolver: zodResolver(createTermInputSchema),
+    defaultValues: {
+      year: term?.year ?? now.getFullYear(),
+      termLetter: term?.termLetter ?? TermLetter.A,
+      termStaffDueDate: term?.termStaffDueDate ?? now,
+      termProfessorDueDate: term?.termProfessorDueDate ?? now,
+    },
+  });
+  const submitLabel = term ? "Save changes" : "Create term";
+  const pendingLabel = term ? "Saving..." : "Creating...";
+
+  return (
+    <form
+      className="space-y-6"
+      onSubmit={form.handleSubmit(onSubmit)}
+      aria-busy={isPending}
+      noValidate
+    >
+      <fieldset disabled={isPending}>
+        <FieldGroup>
+          <FormInput
+            control={form.control}
+            name="year"
+            label="Term year"
+            type="number"
+          />
+          <FormSelect
+            control={form.control}
+            name="termLetter"
+            label="Term letter"
+            description="A includes the fall semester and C includes the spring semester."
+          >
+            {Object.values(TermLetter).map((letter) => (
+              <SelectItem key={letter} value={letter}>
+                {letter}
+              </SelectItem>
+            ))}
+          </FormSelect>
+          <FormDateTimePicker
+            control={form.control}
+            name="termStaffDueDate"
+            label="Staff preference deadline"
+          />
+          <FormDateTimePicker
+            control={form.control}
+            name="termProfessorDueDate"
+            label="Professor preference deadline"
+          />
+        </FieldGroup>
+      </fieldset>
+      <DialogFooter>
+        <DialogClose asChild>
+          <Button type="button" variant="outline" disabled={isPending}>
+            Cancel
+          </Button>
+        </DialogClose>
+        <Button type="submit" disabled={isPending}>
+          {isPending && (
+            <Loader2Icon className="animate-spin" aria-hidden="true" />
+          )}
+          {isPending ? pendingLabel : submitLabel}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+export function TermDialogForm({
+  term,
+  open: controlledOpen,
+  onOpenChange,
+  onCloseAutoFocus,
+}: {
+  term?: EditableTerm;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  onCloseAutoFocus?: ComponentProps<typeof DialogContent>["onCloseAutoFocus"];
+}) {
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const utils = api.useUtils();
+
+  function setOpen(nextOpen: boolean) {
+    if (controlledOpen === undefined) setInternalOpen(nextOpen);
+    onOpenChange?.(nextOpen);
+  }
+
+  const createTerm = api.term.createTerm.useMutation({
+    onError: (error) => toast.error(error.message),
+    onSuccess: async () => {
+      toast.success("Term created.");
+      await utils.term.invalidate();
+      setOpen(false);
+    },
+  });
+
+  const updateTerm = api.term.updateTerm.useMutation({
+    onError: (error) => toast.error(error.message),
+    onSuccess: async (_, { id }) => {
+      toast.success("Term updated.");
+      await Promise.all([
+        utils.term.invalidate(),
+        utils.dashboard.getDashboardData.invalidate({ termId: id }),
+        utils.dashboard.solverAlertInfo.invalidate({ termId: id }),
+      ]);
+      setOpen(false);
+    },
+  });
+
+  const isPending = createTerm.isPending || updateTerm.isPending;
+
+  function submit(values: TermValues) {
+    if (isPending) return;
+    if (term) updateTerm.mutate({ ...values, id: term.id });
+    else createTerm.mutate(values);
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!isPending) setOpen(nextOpen);
+      }}
+    >
+      {!term && (
+        <DialogTrigger asChild>
+          <Button type="button">
+            <PlusIcon aria-hidden="true" /> Create term
+          </Button>
+        </DialogTrigger>
+      )}
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+        onCloseAutoFocus={onCloseAutoFocus}
+        showCloseButton={!isPending}
+      >
+        <DialogHeader>
+          <DialogTitle>{term ? "Edit term" : "Create term"}</DialogTitle>
+          <DialogDescription>
+            {term
+              ? "Update the term and its preference deadlines. Deadlines use your local time."
+              : "After creating the term, add users and sections, then activate it when you are ready. Deadlines use your local time."}
+          </DialogDescription>
+        </DialogHeader>
+        <TermFields term={term} isPending={isPending} onSubmit={submit} />
+      </DialogContent>
+    </Dialog>
+  );
+}

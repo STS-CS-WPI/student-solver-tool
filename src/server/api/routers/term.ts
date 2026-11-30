@@ -6,13 +6,31 @@ import {
   coordinatorProcedure,
 } from "../trpc";
 import { TRPCError } from "@trpc/server";
-import { Role, TermLetter } from "@prisma/client";
+import { Prisma, Role, TermLetter } from "@prisma/client";
 import {
   createTermInputSchema,
   createUserInputSchema,
 } from "@/types/form-inputs";
 import { getDefaultHoursForRole } from "@/lib/constants";
 import { getTermSectionData, SectionItemSchema } from "@/lib/courselisting-api";
+
+function throwTermWriteError(error: unknown): never {
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    switch (error.code) {
+      case "P2002":
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "A term with this letter and year already exists.",
+        });
+      case "P2025":
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Term not found.",
+        });
+    }
+  }
+  throw error;
+}
 
 export const termRoute = createTRPCRouter({
   getTerms: publicProcedure.query(async ({ ctx }) => {
@@ -85,6 +103,7 @@ export const termRoute = createTRPCRouter({
       select: {
         id: true,
         active: true,
+        published: true,
         termLetter: true,
         year: true,
         termStaffDueDate: true,
@@ -112,31 +131,14 @@ export const termRoute = createTRPCRouter({
 
   createTerm: coordinatorProcedure
     .input(createTermInputSchema)
-    .mutation(
-      async ({
-        ctx,
-        input: { termStaffDueDate, termProfessorDueDate, termLetter, year },
-      }) => {
-        const term = await ctx.db.term.findUnique({
-          where: { termLetter_year: { termLetter, year } },
-        });
+    .mutation(({ ctx, input }) =>
+      ctx.db.term.create({ data: input }).catch(throwTermWriteError),
+    ),
 
-        if (term) {
-          throw new TRPCError({
-            code: "BAD_REQUEST",
-            message: "A term with this letter and year already exists.",
-          });
-        }
-
-        return ctx.db.term.create({
-          data: {
-            year,
-            termLetter,
-            termProfessorDueDate,
-            termStaffDueDate,
-          },
-        });
-      },
+  updateTerm: coordinatorProcedure
+    .input(createTermInputSchema.extend({ id: z.string().min(1) }))
+    .mutation(({ input: { id, ...data }, ctx }) =>
+      ctx.db.term.update({ where: { id }, data }).catch(throwTermWriteError),
     ),
 
   activateTerm: coordinatorProcedure
