@@ -14,6 +14,33 @@ import {
 import { getDefaultHoursForRole } from "@/lib/constants";
 import { getTermSectionData, SectionItemSchema } from "@/lib/courselisting-api";
 
+const sectionImportTargetSchema = z.object({
+  termId: z.string().min(1),
+  year: z.number().int().nonnegative(),
+  termLetter: z.nativeEnum(TermLetter),
+});
+
+const termLabelSchema = createTermInputSchema.pick({
+  year: true,
+  termLetter: true,
+});
+type TermLabel = z.output<typeof termLabelSchema>;
+
+function checkSectionImportTerm(
+  term: TermLabel | null,
+  expected: TermLabel,
+): asserts term is TermLabel {
+  if (!term) {
+    throw new TRPCError({ code: "NOT_FOUND", message: "Term not found." });
+  }
+  if (term.year !== expected.year || term.termLetter !== expected.termLetter) {
+    throw new TRPCError({
+      code: "CONFLICT",
+      message: "The term was renamed. Reopen the section import and try again.",
+    });
+  }
+}
+
 function throwTermWriteError(error: unknown): never {
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     switch (error.code) {
@@ -136,10 +163,44 @@ export const termRoute = createTRPCRouter({
     ),
 
   updateTerm: coordinatorProcedure
-    .input(createTermInputSchema.extend({ id: z.string().min(1) }))
-    .mutation(({ input: { id, ...data }, ctx }) =>
-      ctx.db.term.update({ where: { id }, data }).catch(throwTermWriteError),
-    ),
+    .input(
+      createTermInputSchema
+        .omit({ year: true, termLetter: true })
+        .partial()
+        .extend({
+          id: z.string().min(1),
+          rename: z
+            .object({ from: termLabelSchema, to: termLabelSchema })
+            .optional(),
+        })
+        .strict(),
+    )
+    .mutation(async ({ input: { id, rename, ...deadlines }, ctx }) => {
+      try {
+        return await ctx.db.term.update({
+          where: { id, ...rename?.from },
+          data: { ...deadlines, ...rename?.to },
+        });
+      } catch (error) {
+        if (
+          rename &&
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === "P2025"
+        ) {
+          const term = await ctx.db.term.findUnique({
+            where: { id },
+            select: { id: true },
+          });
+          if (term) {
+            throw new TRPCError({
+              code: "CONFLICT",
+              message: "The term was renamed. Reopen the editor and try again.",
+            });
+          }
+        }
+        throwTermWriteError(error);
+      }
+    }),
 
   activateTerm: coordinatorProcedure
     .input(z.object({ id: z.string() }))
@@ -280,26 +341,14 @@ export const termRoute = createTRPCRouter({
     }),
 
   getCourseListingData: coordinatorProcedure
-    .input(
-      z.object({
-        year: z.number().int().nonnegative(),
-        termLetter: z.nativeEnum(TermLetter),
-      }),
-    )
-    .query(async ({ ctx, input: { year, termLetter } }) => {
+    .input(sectionImportTargetSchema)
+    .query(async ({ ctx, input }) => {
       const term = await ctx.db.term.findUnique({
-        where: { termLetter_year: { termLetter, year } },
+        where: { id: input.termId },
         include: { allowedUsers: true },
       });
-
-      if (!term) {
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: `Term ${termLetter} ${year} not found`,
-        });
-      }
-
-      const sections = await getTermSectionData(year, termLetter);
+      checkSectionImportTerm(term, input);
+      const sections = await getTermSectionData(term.year, term.termLetter);
 
       const allowedProfessorByName = new Map(
         term.allowedUsers.map((au) => [au.name, au.id]),
@@ -316,21 +365,12 @@ export const termRoute = createTRPCRouter({
         };
       });
 
-      const allProfessors = await ctx.db.user.findMany({
-        where: {
-          roles: { some: { role: { equals: "PROFESSOR" } } },
-        },
-        select: { id: true, name: true, email: true },
-      });
-
-      return { sections: sectionsWithAllowedFlag, allProfessors };
+      return { sections: sectionsWithAllowedFlag };
     }),
 
   addSectionsToTerm: coordinatorProcedure
     .input(
-      z.object({
-        year: z.number().int().nonnegative(),
-        termLetter: z.nativeEnum(TermLetter),
+      sectionImportTargetSchema.extend({
         sections: z.array(SectionItemSchema),
         replaceExisting: z.boolean().default(false),
       }),
@@ -338,30 +378,8 @@ export const termRoute = createTRPCRouter({
     .mutation(
       async ({
         ctx,
-        input: { year, termLetter, sections, replaceExisting },
+        input: { termId, year, termLetter, sections, replaceExisting },
       }) => {
-        console.log({ sections });
-        const term = await ctx.db.term.findUnique({
-          where: { termLetter_year: { termLetter, year } },
-          select: { id: true },
-        });
-
-        if (!term) {
-          throw new TRPCError({
-            code: "NOT_FOUND",
-            message: `Term ${termLetter} ${year} not found`,
-          });
-        }
-
-        if (replaceExisting) {
-          await ctx.db.section.deleteMany({
-            where: { termId: term.id },
-          });
-        }
-
-        if (sections.length === 0)
-          return { count: 0, unresolvedProfessorNames: [] as string[] };
-
         // collect professor names that need resolving (strings only)
         const namesToResolve = Array.from(
           new Set(
@@ -371,8 +389,6 @@ export const termRoute = createTRPCRouter({
               .filter((n): n is string => !!n),
           ),
         );
-
-        console.log({ namesToResolve });
 
         // fetch matching professor users (must have PROFESSOR role)
         const profUsers = namesToResolve.length
@@ -401,7 +417,7 @@ export const termRoute = createTRPCRouter({
             null;
 
           return {
-            termId: term.id,
+            termId,
             courseTitle: section.courseTitle,
             courseCode: section.courseCode,
             courseSection: section.courseSection,
@@ -416,18 +432,29 @@ export const termRoute = createTRPCRouter({
         });
 
         const result = await ctx.db.$transaction(async (tx) => {
-          // overwrite only conflicts
-          await tx.section.deleteMany({
-            where: {
-              termId: term.id,
-              OR: data.map((s) => ({
-                courseCode: s.courseCode,
-                courseSection: s.courseSection,
-              })),
-            },
+          const term = await tx.term.findUnique({
+            where: { id: termId },
+            select: { year: true, termLetter: true },
           });
+          checkSectionImportTerm(term, { year, termLetter });
 
-          return tx.section.createMany({ data });
+          if (replaceExisting || data.length > 0) {
+            await tx.section.deleteMany({
+              where: {
+                termId,
+                OR: replaceExisting
+                  ? undefined
+                  : data.map(({ courseCode, courseSection }) => ({
+                      courseCode,
+                      courseSection,
+                    })),
+              },
+            });
+          }
+
+          return data.length > 0
+            ? tx.section.createMany({ data })
+            : { count: 0 };
         });
 
         const unresolvedProfessorNames = namesToResolve.filter(

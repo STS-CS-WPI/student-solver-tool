@@ -26,6 +26,7 @@ import { createTermInputSchema } from "@/types/form-inputs";
 
 type TermValues = z.output<typeof createTermInputSchema>;
 type EditableTerm = TermValues & { id: string };
+type DirtyFields = Partial<Record<keyof TermValues, boolean>>;
 
 function TermFields({
   term,
@@ -34,25 +35,33 @@ function TermFields({
 }: {
   term?: EditableTerm;
   isPending: boolean;
-  onSubmit: (values: TermValues) => void;
+  onSubmit: (
+    values: TermValues,
+    dirtyFields: DirtyFields,
+    initialTerm: EditableTerm | undefined,
+  ) => void;
 }) {
+  const [initialTerm] = useState(term);
   const now = new Date();
   const form = useForm({
     resolver: zodResolver(createTermInputSchema),
     defaultValues: {
-      year: term?.year ?? now.getFullYear(),
-      termLetter: term?.termLetter ?? TermLetter.A,
-      termStaffDueDate: term?.termStaffDueDate ?? now,
-      termProfessorDueDate: term?.termProfessorDueDate ?? now,
+      year: initialTerm?.year ?? now.getFullYear(),
+      termLetter: initialTerm?.termLetter ?? TermLetter.A,
+      termStaffDueDate: initialTerm?.termStaffDueDate ?? now,
+      termProfessorDueDate: initialTerm?.termProfessorDueDate ?? now,
     },
   });
+  const { dirtyFields } = form.formState;
   const submitLabel = term ? "Save changes" : "Create term";
   const pendingLabel = term ? "Saving..." : "Creating...";
 
   return (
     <form
       className="space-y-6"
-      onSubmit={form.handleSubmit(onSubmit)}
+      onSubmit={form.handleSubmit((values) =>
+        onSubmit(values, dirtyFields, initialTerm),
+      )}
       aria-busy={isPending}
       noValidate
     >
@@ -135,7 +144,12 @@ export function TermDialogForm({
   });
 
   const updateTerm = api.term.updateTerm.useMutation({
-    onError: (error) => toast.error(error.message),
+    onError: (error) => {
+      toast.error(error.message);
+      if (error.data?.code === "CONFLICT") {
+        return utils.term.getTermStats.invalidate();
+      }
+    },
     onSuccess: async (_, { id }) => {
       toast.success("Term updated.");
       await Promise.all([
@@ -149,10 +163,38 @@ export function TermDialogForm({
 
   const isPending = createTerm.isPending || updateTerm.isPending;
 
-  function submit(values: TermValues) {
+  function submit(
+    values: TermValues,
+    dirtyFields: DirtyFields,
+    initialTerm: EditableTerm | undefined,
+  ) {
     if (isPending) return;
-    if (term) updateTerm.mutate({ ...values, id: term.id });
-    else createTerm.mutate(values);
+    if (!initialTerm) {
+      createTerm.mutate(values);
+      return;
+    }
+
+    const labelChanged =
+      dirtyFields.year === true || dirtyFields.termLetter === true;
+    const changes = {
+      ...(labelChanged && {
+        rename: {
+          from: { year: initialTerm.year, termLetter: initialTerm.termLetter },
+          to: { year: values.year, termLetter: values.termLetter },
+        },
+      }),
+      ...(dirtyFields.termStaffDueDate && {
+        termStaffDueDate: values.termStaffDueDate,
+      }),
+      ...(dirtyFields.termProfessorDueDate && {
+        termProfessorDueDate: values.termProfessorDueDate,
+      }),
+    };
+    if (Object.keys(changes).length === 0) {
+      setOpen(false);
+      return;
+    }
+    updateTerm.mutate({ ...changes, id: initialTerm.id });
   }
 
   return (

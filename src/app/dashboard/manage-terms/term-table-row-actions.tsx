@@ -177,6 +177,7 @@ export function TermTableRowActions({ term }: { term: TermRow }) {
         {null}
       </UploadAllowedUsersForm>
       <SyncSectionsForm
+        termId={term.id}
         year={term.year}
         termLetter={term.termLetter}
         {...rowMenu.getDialogProps("sections")}

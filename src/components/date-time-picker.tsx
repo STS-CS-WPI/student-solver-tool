@@ -49,7 +49,17 @@ export function DateTimePicker({
   }
 
   function update(date: Date | undefined, time: string) {
-    const nextValue = date ? withLocalTime(date, time) : null;
+    if (
+      value &&
+      date?.toDateString() === value.toDateString() &&
+      time === parts.time
+    ) {
+      return;
+    }
+
+    const nextValue = date
+      ? withLocalTime(date, time, value?.getTimezoneOffset())
+      : null;
     setParts({ date, time, timestamp: nextValue?.getTime() ?? null });
     onChange(nextValue);
   }

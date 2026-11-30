@@ -9,7 +9,11 @@ export function parseLocalTimeInput(time: string) {
   return { hours: Number(match[1]), minutes: Number(match[2]) };
 }
 
-export function withLocalTime(date: Date, time: string): Date | null {
+export function withLocalTime(
+  date: Date,
+  time: string,
+  preferredOffset?: number,
+): Date | null {
   const parts = parseLocalTimeInput(time);
   if (!parts) return null;
 
@@ -25,5 +29,13 @@ export function withLocalTime(date: Date, time: string): Date | null {
     return null;
   }
 
-  return result;
+  const offset = result.getTimezoneOffset();
+  if (preferredOffset === undefined || preferredOffset === offset) {
+    return result;
+  }
+
+  const preferred = new Date(
+    result.getTime() + (preferredOffset - offset) * 60_000,
+  );
+  return preferred.getTimezoneOffset() === preferredOffset ? preferred : result;
 }
