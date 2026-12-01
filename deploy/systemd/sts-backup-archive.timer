@@ -2,7 +2,7 @@
 Description=STS SQLite archive backup (every 2 months)
 
 [Timer]
-OnCalendar=*-02,04,06,08,10,12-01 12:00:00
+OnCalendar=*-01,03,05,07,09,11-01 12:00:00
 Persistent=true
 
 [Install]
