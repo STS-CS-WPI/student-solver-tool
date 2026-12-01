@@ -8,15 +8,16 @@ LABEL=""
 
 usage() {
   cat <<EOF
-Usage: $(basename "$0") --label <manual|archive>
+Usage: $(basename "$0") --label <predeploy|manual|archive>
 
 Back up the production SQLite database.
 
 Options:
-      --label LABEL     manual (run by hand) or archive (run by the timer)
+      --label LABEL     predeploy (run by deploy.sh), manual (run by hand) or archive (run by the timer)
   -h, --help            Show this help message
 
 Examples:
+  $(basename "$0") --label predeploy
   $(basename "$0") --label manual
   $(basename "$0") --label archive
 EOF
@@ -41,10 +42,11 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "$LABEL" in
-  manual)  suffix="-manual" ;;
-  archive) suffix="-archive" ;;
+  predeploy) suffix="-predeploy" ;;
+  manual)    suffix="-manual" ;;
+  archive)   suffix="-archive" ;;
   *)
-    echo "ERROR: --label must be 'manual' or 'archive'." >&2
+    echo "ERROR: --label must be 'predeploy', 'manual' or 'archive'." >&2
     usage >&2
     exit 1
     ;;

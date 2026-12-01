@@ -78,10 +78,10 @@ scp <your username>@sts.cs.wpi.edu:/tmp/prod.db ./prisma/dev.db
 
 There are two kinds of SQLite backups. Both are written to `/home/backups`.
 
-- **Deploy:** every `./deploy/deploy.sh` (unless `--no-backup`). Named `prod.db.<timestamp>`.
+- **Deploy:** every `./deploy/deploy.sh` (unless `--no-backup`). Named `prod.db.<timestamp>-predeploy`. If the backup fails, the deploy stops before migrations.
 - **Archive:** 12:00 on the 1st of every other month (Feb, Apr, ... Dec). Named `prod.db.<timestamp>-archive`. The newest 6 are kept and older ones are deleted.
 
-The archive backups are taken by a systemd timer that runs `deploy/backup.sh --label archive`.
+Both are taken by `deploy/backup.sh`. Deploy backups run it with `--label predeploy`, and archive backups are taken by a systemd timer that runs it with `--label archive`.
 
 ### Manual backup
 
