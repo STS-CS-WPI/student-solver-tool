@@ -1,4 +1,10 @@
 "use client";
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -40,32 +46,40 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { GlobalSuspense } from "@/components/global-suspense";
+import { LoadingSpinner } from "@/components/loading-spinner";
+import { RefetchButton } from "@/components/refetch-button";
 import { Input } from "@/components/ui/input";
-import {
-  PlusIcon,
-  RefreshCwIcon,
-  Trash2Icon,
-  TriangleAlertIcon,
-} from "lucide-react";
+import { PlusIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
 import { toast } from "sonner";
 import { SectionItemSchema, type SectionItem } from "@/lib/courselisting-api";
 import { SingleSectionForm } from "@/components/dashboard/single-section-form";
 import { CSVDropzone } from "@/components/csv-dropzone";
-import type { ComponentProps, ReactNode } from "react";
+import {
+  useEffect,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 
-type SyncSectionsFormProps = {
+type SectionImportTarget = {
+  termId: string;
   year: number;
   termLetter: TermLetter;
 };
 
-type SyncSectionsDialogProps = SyncSectionsFormProps & {
+type SyncSectionsDialogProps = SectionImportTarget & {
   children?: ReactNode;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   onCloseAutoFocus?: ComponentProps<typeof DialogContent>["onCloseAutoFocus"];
 };
 
-function useAddSectionsMutation() {
+type SectionImportFormProps = {
+  target: SectionImportTarget;
+  onTermRenamed: (message: string) => void;
+};
+
+function useAddSectionsMutation(onTermRenamed: (message: string) => void) {
   const utils = api.useUtils();
   const addSectionsApi = api.term.addSectionsToTerm.useMutation({
     onSuccess({ count, unresolvedProfessorNames }) {
@@ -81,6 +95,10 @@ function useAddSectionsMutation() {
       toast.success("Added courses!");
     },
     onError(error) {
+      if (error.data?.code === "CONFLICT") {
+        onTermRenamed(error.message);
+        return;
+      }
       toast.error(error.message);
     },
     async onSettled() {
@@ -92,8 +110,6 @@ function useAddSectionsMutation() {
 }
 
 export function SyncSectionsForm({
-  year,
-  termLetter,
   children = (
     <Button>
       <PlusIcon /> Add courses
@@ -102,6 +118,7 @@ export function SyncSectionsForm({
   open,
   onOpenChange,
   onCloseAutoFocus,
+  ...term
 }: SyncSectionsDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -110,14 +127,34 @@ export function SyncSectionsForm({
         className="w-[95vw] sm:max-w-6xl"
         onCloseAutoFocus={onCloseAutoFocus}
       >
-        <DialogHeader>
-          <DialogTitle>
-            Sync sections for term {year} {termLetter}
-          </DialogTitle>
-          <DialogDescription>
-            Add sections from the course listing API, a CSV file, or the form.
-          </DialogDescription>
-        </DialogHeader>
+        <SyncSectionsFields {...term} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function SyncSectionsFields(term: SectionImportTarget) {
+  const [target] = useState(term);
+  const [renameMessage, setRenameMessage] = useState<string>();
+  const formProps = { target, onTermRenamed: setRenameMessage };
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          Sync sections for term {target.year} {target.termLetter}
+        </DialogTitle>
+        <DialogDescription>
+          Add sections from the course listing API, a CSV file, or the form.
+        </DialogDescription>
+      </DialogHeader>
+      {renameMessage ? (
+        <Alert variant="destructive">
+          <TriangleAlertIcon aria-hidden="true" />
+          <AlertTitle>Section import is out of date</AlertTitle>
+          <AlertDescription>{renameMessage}</AlertDescription>
+        </Alert>
+      ) : (
         <Tabs defaultValue="api">
           <TabsList>
             <TabsTrigger value="api">From API</TabsTrigger>
@@ -125,30 +162,26 @@ export function SyncSectionsForm({
             <TabsTrigger value="form">Add one course</TabsTrigger>
           </TabsList>
           <TabsContent value="api">
-            <GlobalSuspense>
-              <CourseListingApiForm termLetter={termLetter} year={year} />
-            </GlobalSuspense>
+            <CourseListingApiForm {...formProps} />
           </TabsContent>
           <TabsContent value="csv">
-            <GlobalSuspense>
-              <CSVCourseForm termLetter={termLetter} year={year} />
-            </GlobalSuspense>
+            <CSVCourseForm {...formProps} />
           </TabsContent>
           <TabsContent value="form">
             <GlobalSuspense>
-              <OneCourseForm termLetter={termLetter} year={year} />
+              <OneCourseForm {...formProps} />
             </GlobalSuspense>
           </TabsContent>
         </Tabs>
-      </DialogContent>
-    </Dialog>
+      )}
+    </>
   );
 }
 
-function CSVCourseForm({ year, termLetter }: SyncSectionsFormProps) {
-  const addSectionsApi = useAddSectionsMutation();
+function CSVCourseForm({ target, onTermRenamed }: SectionImportFormProps) {
+  const addSectionsApi = useAddSectionsMutation(onTermRenamed);
   function handleSubmit(sections: SectionItem[]) {
-    addSectionsApi.mutate({ year, termLetter, sections });
+    addSectionsApi.mutate({ ...target, sections });
   }
 
   return (
@@ -174,16 +207,12 @@ function CSVCourseForm({ year, termLetter }: SyncSectionsFormProps) {
   );
 }
 
-function OneCourseForm({ year, termLetter }: SyncSectionsFormProps) {
+function OneCourseForm({ target, onTermRenamed }: SectionImportFormProps) {
   const [professors] = api.user.getAllProfessors.useSuspenseQuery();
-  const addSectionsApi = useAddSectionsMutation();
+  const addSectionsApi = useAddSectionsMutation(onTermRenamed);
 
   function handleSubmit(data: SectionItem) {
-    addSectionsApi.mutate({
-      year,
-      termLetter,
-      sections: [data],
-    });
+    addSectionsApi.mutate({ ...target, sections: [data] });
   }
 
   return (
@@ -197,62 +226,84 @@ function OneCourseForm({ year, termLetter }: SyncSectionsFormProps) {
   );
 }
 
-function CourseListingApiForm({ year, termLetter }: SyncSectionsFormProps) {
+function CourseListingApiForm({
+  target,
+  onTermRenamed,
+}: SectionImportFormProps) {
   const utils = api.useUtils();
-  const [{ sections }, courselistingApi] =
-    api.term.getCourseListingData.useSuspenseQuery({
-      year,
-      termLetter,
-    });
+  const courselistingApi = api.term.getCourseListingData.useQuery(target);
+  const addSectionsApi = useAddSectionsMutation(onTermRenamed);
+  const error = courselistingApi.error;
+  const renameMessage = error?.data?.code === "CONFLICT" ? error.message : null;
 
-  const addSectionsApi = useAddSectionsMutation();
+  useEffect(() => {
+    if (!renameMessage) return;
+    onTermRenamed(renameMessage);
+    void Promise.all([
+      utils.term.getTerms.invalidate(),
+      utils.term.getTermStats.invalidate(),
+    ]);
+  }, [onTermRenamed, renameMessage, utils]);
 
+  if (renameMessage) return null;
+  if (error) {
+    return (
+      <Alert variant="destructive">
+        <TriangleAlertIcon aria-hidden="true" />
+        <AlertTitle>Could not load course sections</AlertTitle>
+        <AlertDescription>{error.message}</AlertDescription>
+        <AlertAction>
+          <RefetchButton
+            query={courselistingApi}
+            iconOnly
+            variant="outline"
+            className="text-foreground"
+          />
+        </AlertAction>
+      </Alert>
+    );
+  }
+  if (!courselistingApi.data) return <LoadingSpinner />;
+
+  const { sections } = courselistingApi.data;
+  const isSubmitDisabled = sections.length === 0 || addSectionsApi.isPending;
   const anyProfessorsNotCreatedYet = sections.some(
     (c) => !c.professorIsAllowedOnTerm,
   );
 
-  async function handleRefetch() {
-    await utils.term.getCourseListingData.refetch({ year, termLetter });
-  }
-
   function handleSubmit() {
     addSectionsApi.mutate({
-      year,
-      termLetter,
+      ...target,
       sections,
       replaceExisting: true,
     });
   }
 
   function handleDelete(key: string) {
-    utils.term.getCourseListingData.setData({ year, termLetter }, (old) => {
+    utils.term.getCourseListingData.setData(target, (old) => {
       if (!old) return old;
 
-      const { sections, allProfessors } = old;
       return {
-        sections: sections.filter(
+        sections: old.sections.filter(
           (section) =>
             key !==
             section.courseSection + section.courseCode + section.courseTitle,
         ),
-        allProfessors,
       };
     });
   }
 
   function handleRequiredHoursChange(key: string, hours: number) {
-    utils.term.getCourseListingData.setData({ year, termLetter }, (old) => {
+    utils.term.getCourseListingData.setData(target, (old) => {
       if (!old) return old;
 
-      const { sections, allProfessors } = old;
       return {
-        sections: sections.map((section) =>
+        sections: old.sections.map((section) =>
           key ===
           section.courseSection + section.courseCode + section.courseTitle
             ? { ...section, requiredHours: hours }
             : section,
         ),
-        allProfessors,
       };
     });
   }
@@ -279,17 +330,7 @@ function CourseListingApiForm({ year, termLetter }: SyncSectionsFormProps) {
             </p>
           </CardDescription>
           <CardAction>
-            <Button
-              onClick={handleRefetch}
-              disabled={courselistingApi.isRefetching}
-              variant="outline"
-              size="sm"
-            >
-              <RefreshCwIcon
-                className={courselistingApi.isRefetching ? "animate-spin" : ""}
-              />{" "}
-              Re-fetch
-            </Button>
+            <RefetchButton query={courselistingApi} iconOnly />
           </CardAction>
         </CardHeader>
         <CardContent>
@@ -304,7 +345,7 @@ function CourseListingApiForm({ year, termLetter }: SyncSectionsFormProps) {
       </Card>
       <AlertDialog>
         <AlertDialogTrigger asChild>
-          <Button disabled={addSectionsApi.isPending}>Submit</Button>
+          <Button disabled={isSubmitDisabled}>Submit</Button>
         </AlertDialogTrigger>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -320,7 +361,7 @@ function CourseListingApiForm({ year, termLetter }: SyncSectionsFormProps) {
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={handleSubmit}
-              disabled={addSectionsApi.isPending}
+              disabled={isSubmitDisabled}
             >
               Continue
             </AlertDialogAction>

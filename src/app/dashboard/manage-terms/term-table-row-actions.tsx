@@ -1,16 +1,18 @@
 "use client";
 import {
+  BookPlusIcon,
   CalendarIcon,
+  EditIcon,
   LockIcon,
-  PlusIcon,
   PowerIcon,
   PowerOffIcon,
   Trash2Icon,
+  TriangleAlertIcon,
   UnlockIcon,
+  UserPlusIcon,
 } from "lucide-react";
 import {
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { UploadAllowedUsersForm } from "@/components/dashboard/upload-allowed-users-form";
@@ -23,133 +25,150 @@ import {
   RowActionsMenu,
   useRowActionsMenu,
 } from "@/components/data-table/row-actions-menu";
+import { TermDialogForm } from "./term-form";
 
 export function TermTableRowActions({ term }: { term: TermRow }) {
-  const rowMenu = useRowActionsMenu<"users" | "sections" | "delete">();
+  const rowMenu = useRowActionsMenu<
+    "edit" | "users" | "sections" | "publish" | "unpublish" | "delete"
+  >();
   const utils = api.useUtils();
 
   const deleteTerm = api.term.deleteTerm.useMutation({
-    onSuccess: async () => {
-      toast.success("Term deleted.");
-      await utils.term.getTermStats.invalidate();
-    },
-    onError: (err) => {
-      toast.error(err.message);
-    },
-    onSettled: async () => {
-      await utils.term.invalidate();
-    },
+    onSuccess: () => toast.success("Term deleted."),
+    onError: (error) => toast.error(error.message),
+    onSettled: () => utils.term.invalidate(),
   });
+
+  async function refreshPublication() {
+    await Promise.all([utils.term.invalidate(), utils.dashboard.invalidate()]);
+  }
 
   const publishTerm = api.term.publishTerm.useMutation({
     onSuccess: async () => {
       toast.success("Term published.");
-      await Promise.all([
-        utils.dashboard.invalidate(),
-        utils.term.getTermStats.invalidate(),
-        utils.term.getAllTerms.invalidate(),
-        utils.term.invalidate(),
-      ]);
+      await refreshPublication();
     },
-    onError: (err) => {
-      toast.error(err.message);
-    },
+    onError: (error) => toast.error(error.message),
   });
 
-  const lockAll = api.staff.lockAllStaffPreferences.useMutation({
-    onSuccess: async (result) => {
-      toast.success(result.message);
-      await utils.staff.getAllUsers.invalidate();
+  const unpublishTerm = api.term.unpublishTerm.useMutation({
+    onSuccess: async () => {
+      toast.success("Term unpublished.");
+      await refreshPublication();
     },
-    onError: (err) => toast.error(err.message),
+    onError: (error) => toast.error(error.message),
   });
 
-  const unlockAll = api.staff.unlockAllStaffPreferences.useMutation({
-    onSuccess: async (result) => {
-      toast.success(result.message);
-      await utils.staff.getAllUsers.invalidate();
-    },
-    onError: (err) => toast.error(err.message),
-  });
+  function preferenceLockCallbacks(status: "locked" | "unlocked") {
+    return {
+      onSuccess: async ({ count }: { count: number }) => {
+        toast.success(
+          `Preferences ${status} for ${count} ${count === 1 ? "user" : "users"}.`,
+        );
+        await Promise.all([
+          utils.staff.getAllUsers.invalidate(),
+          utils.dashboard.solverAlertInfo.invalidate(),
+        ]);
+      },
+      onError: (error: { message: string }) => toast.error(error.message),
+    };
+  }
+
+  const lockAll = api.staff.lockAllStaffPreferences.useMutation(
+    preferenceLockCallbacks("locked"),
+  );
+  const unlockAll = api.staff.unlockAllStaffPreferences.useMutation(
+    preferenceLockCallbacks("unlocked"),
+  );
 
   const activateTerm = api.term.activateTerm.useMutation({
-    onSuccess: async () => {
-      await utils.term.getTermStats.invalidate();
-    },
-    onError: (err) => toast.error(err.message),
-    onSettled: async () => await utils.term.invalidate(),
+    onSuccess: () => toast.success("Term activated."),
+    onError: (error) => toast.error(error.message),
+    onSettled: () => utils.term.invalidate(),
   });
 
   const deactivateTerm = api.term.deactivateTerm.useMutation({
-    onSuccess: async () => {
-      await utils.term.getTermStats.invalidate();
-    },
-    onError: (err) => toast.error(err.message),
-    onSettled: async () => await utils.term.invalidate(),
+    onSuccess: () => toast.success("Term deactivated."),
+    onError: (error) => toast.error(error.message),
+    onSettled: () => utils.term.invalidate(),
   });
 
   return (
     <>
       <RowActionsMenu label={`Actions for ${term.name}`} {...rowMenu.menuProps}>
-        <DropdownMenuLabel>Actions</DropdownMenuLabel>
+        <DropdownMenuItem onSelect={() => rowMenu.openDialog("edit")}>
+          <EditIcon aria-hidden="true" />
+          Edit term
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => rowMenu.openDialog("users")}>
-          <PlusIcon aria-hidden="true" />
-          Upload users
+          <UserPlusIcon aria-hidden="true" />
+          Add users
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => rowMenu.openDialog("sections")}>
-          <PlusIcon aria-hidden="true" />
-          Add section(s)
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={(e) => e.preventDefault()}
-          onClick={() => publishTerm.mutate({ id: term.id })}
-          disabled={publishTerm.isPending}
-        >
-          <CalendarIcon aria-hidden="true" />
-          Publish term
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={(e) => e.preventDefault()}
-          onClick={() => lockAll.mutate({ termId: term.id })}
-          disabled={lockAll.isPending}
-        >
-          <LockIcon aria-hidden="true" />
-          Lock all
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={(e) => e.preventDefault()}
-          onClick={() => unlockAll.mutate({ termId: term.id })}
-          disabled={unlockAll.isPending}
-        >
-          <UnlockIcon aria-hidden="true" />
-          Unlock all
+          <BookPlusIcon aria-hidden="true" />
+          Add sections
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
-          onSelect={(e) => e.preventDefault()}
-          onClick={() =>
+          onSelect={() =>
             term.active
               ? deactivateTerm.mutate({ id: term.id })
               : activateTerm.mutate({ id: term.id })
           }
+          disabled={activateTerm.isPending || deactivateTerm.isPending}
         >
           {term.active ? (
             <PowerOffIcon aria-hidden="true" />
           ) : (
             <PowerIcon aria-hidden="true" />
           )}
-          {term.active ? "Deactivate" : "Activate"}
+          {term.active ? "Deactivate term" : "Activate term"}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() =>
+            rowMenu.openDialog(term.published ? "unpublish" : "publish")
+          }
+          disabled={publishTerm.isPending || unpublishTerm.isPending}
+          variant={term.published ? "destructive" : "default"}
+        >
+          {term.published ? (
+            <TriangleAlertIcon aria-hidden="true" />
+          ) : (
+            <CalendarIcon aria-hidden="true" />
+          )}
+          {term.published ? "Unpublish term" : "Publish term"}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onSelect={() => lockAll.mutate({ termId: term.id })}
+          disabled={lockAll.isPending}
+        >
+          <LockIcon aria-hidden="true" />
+          Lock all user preferences
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => unlockAll.mutate({ termId: term.id })}
+          disabled={unlockAll.isPending}
+        >
+          <UnlockIcon aria-hidden="true" />
+          Unlock all user preferences
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onSelect={() => rowMenu.openDialog("delete")}
-          disabled={deleteTerm.isPending}
+          disabled={term.active || deleteTerm.isPending}
           variant="destructive"
         >
           <Trash2Icon aria-hidden="true" />
-          Delete
+          Delete term
         </DropdownMenuItem>
       </RowActionsMenu>
+      <TermDialogForm
+        term={term}
+        {...rowMenu.getDialogProps("edit")}
+        {...rowMenu.dialogContentProps}
+      />
       <UploadAllowedUsersForm
         termId={term.id}
         {...rowMenu.getDialogProps("users")}
@@ -158,6 +177,7 @@ export function TermTableRowActions({ term }: { term: TermRow }) {
         {null}
       </UploadAllowedUsersForm>
       <SyncSectionsForm
+        termId={term.id}
         year={term.year}
         termLetter={term.termLetter}
         {...rowMenu.getDialogProps("sections")}
@@ -166,10 +186,28 @@ export function TermTableRowActions({ term }: { term: TermRow }) {
         {null}
       </SyncSectionsForm>
       <Confirm
+        {...rowMenu.getDialogProps("publish")}
+        {...rowMenu.dialogContentProps}
+        title="Publish term?"
+        description="Staff and professors will be able to view this term's assignments."
+        confirmLabel="Publish term"
+        action={() => publishTerm.mutate({ id: term.id })}
+      />
+      <Confirm
+        {...rowMenu.getDialogProps("unpublish")}
+        {...rowMenu.dialogContentProps}
+        title="Unpublish term?"
+        description="Staff and professors will no longer be able to view this term's assignments."
+        confirmLabel="Unpublish term"
+        confirmVariant="destructive"
+        action={() => unpublishTerm.mutate({ id: term.id })}
+      />
+      <Confirm
         {...rowMenu.getDialogProps("delete")}
         {...rowMenu.dialogContentProps}
         title="Delete term?"
-        confirmLabel="Delete"
+        description={`This permanently deletes ${term.name}, including its course sections, assignments, and saved preferences.`}
+        confirmLabel="Delete term"
         confirmVariant="destructive"
         action={() => deleteTerm.mutate({ id: term.id })}
       />

@@ -2,11 +2,28 @@ import { Role, TermLetter } from "@prisma/client";
 import z from "zod";
 import { normalizeName } from "@/lib/utils";
 
+const deadlineError = {
+  errorMap: () => ({ message: "Choose a valid date and time." }),
+};
+
+const termDeadlineSchema = z
+  .union([z.date(), z.string(), z.number()], deadlineError)
+  .pipe(z.coerce.date(deadlineError));
+
 export const createTermInputSchema = z.object({
   termLetter: z.nativeEnum(TermLetter),
-  year: z.coerce.number().int().nonnegative(),
-  termStaffDueDate: z.coerce.date(),
-  termProfessorDueDate: z.coerce.date(),
+  year: z
+    .union([z.number(), z.string().trim().min(1, "Enter a year.")], {
+      errorMap: () => ({ message: "Enter a year." }),
+    })
+    .pipe(
+      z.coerce
+        .number({ invalid_type_error: "Enter a year." })
+        .int("Enter a whole year.")
+        .nonnegative("Enter a non-negative year."),
+    ),
+  termStaffDueDate: termDeadlineSchema,
+  termProfessorDueDate: termDeadlineSchema,
 });
 
 // Names are stored as "First Last", the same format the course listing API uses.

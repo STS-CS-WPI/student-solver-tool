@@ -72,7 +72,13 @@ function ManageTermCourses({ selectedTerm }: { selectedTerm: Term }) {
             },
           ],
         }}
-        renderToolbarActions={() => <SyncSectionsForm {...selectedTerm} />}
+        renderToolbarActions={() => (
+          <SyncSectionsForm
+            termId={selectedTerm.id}
+            year={selectedTerm.year}
+            termLetter={selectedTerm.termLetter}
+          />
+        )}
       />
     </ManagementTableCard>
   );

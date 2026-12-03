@@ -94,6 +94,7 @@ export const professorDashboardRoute = createTRPCRouter({
         where: {
           professorId: input.professorId,
           termId: input.termId,
+          term: { published: true },
         },
         include: {
           assignments: {

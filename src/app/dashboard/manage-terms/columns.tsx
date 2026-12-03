@@ -11,6 +11,20 @@ export type TermRow = RouterOutputs["term"]["getTermStats"][number] & {
   name: string;
 };
 
+function Deadline({ date }: { date: Date }) {
+  return (
+    <time dateTime={date.toISOString()}>
+      {date.toLocaleDateString()}
+      <span className="text-muted-foreground block text-xs">
+        {date.toLocaleTimeString(undefined, {
+          hour: "numeric",
+          minute: "2-digit",
+        })}
+      </span>
+    </time>
+  );
+}
+
 export const createColumns = (): ColumnDef<TermRow>[] => [
   {
     accessorKey: "name",
@@ -33,6 +47,20 @@ export const createColumns = (): ColumnDef<TermRow>[] => [
     ),
   },
   {
+    accessorKey: "published",
+    meta: {
+      label: "Publication status",
+      exportValue: (term) => (term.published ? "Published" : "Unpublished"),
+    },
+    header: ({ column }) => <ManagementColumnHeader column={column} />,
+    filterFn: filterBySelectedValues,
+    cell: ({ row }) => (
+      <Badge variant={row.original.published ? "success" : "secondary"}>
+        {row.original.published ? "Published" : "Unpublished"}
+      </Badge>
+    ),
+  },
+  {
     id: "sections",
     accessorFn: (term) => term._count.sections,
     meta: { label: "Sections" },
@@ -48,13 +76,13 @@ export const createColumns = (): ColumnDef<TermRow>[] => [
     accessorKey: "termStaffDueDate",
     meta: { label: "Staff due date" },
     header: ({ column }) => <ManagementColumnHeader column={column} />,
-    cell: ({ row }) => row.original.termStaffDueDate.toLocaleDateString(),
+    cell: ({ row }) => <Deadline date={row.original.termStaffDueDate} />,
   },
   {
     accessorKey: "termProfessorDueDate",
     meta: { label: "Professor due date" },
     header: ({ column }) => <ManagementColumnHeader column={column} />,
-    cell: ({ row }) => row.original.termProfessorDueDate.toLocaleDateString(),
+    cell: ({ row }) => <Deadline date={row.original.termProfessorDueDate} />,
   },
   {
     id: "actions",
