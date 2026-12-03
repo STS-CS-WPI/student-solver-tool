@@ -15,7 +15,7 @@ With no --ref, deploy the current origin/main commit.
 
 Options:
       --ref <tag|sha>   Select a release tag, full commit SHA, or main
-      --no-backup       Skip SQLite backup
+      --no-backup       Skip database and photo backup
   -h, --help            Show this help message
 
 Examples:
@@ -94,19 +94,34 @@ main() {
   fi
 
   if [[ "$DO_BACKUP" == true ]]; then
-    echo "==> SQLite backup"
-    ts="$(date +%Y%m%d-%H%M%S)"
+    echo "==> Back up database and photos"
+    backup_name="sts-data.$(date +%Y%m%d-%H%M%S).tar.gz"
 
     mkdir -p "$BACKUP_DIR"
+    docker pull alpine:3
 
-    docker run --rm \
-      -v sts_sqlite:/data \
-      -v "$BACKUP_DIR:/backups" \
-      alpine:3 sh -lc "cp -f /data/prod.db /backups/prod.db.$ts 2>/dev/null || true"
+    (
+      container_id="$(docker compose ps --status running -q sts)"
+      if [[ -n "$container_id" ]]; then
+        # Keep database references and photo files consistent during the snapshot.
+        trap 'docker start "$container_id" >/dev/null' EXIT
+        trap 'exit 130' INT
+        trap 'exit 143' TERM
+        docker stop "$container_id" >/dev/null
+      fi
 
-    echo "Backup saved to $BACKUP_DIR/prod.db.$ts"
+      docker run --rm \
+        -v sts_sqlite:/data \
+        -v "$BACKUP_DIR:/backups" \
+        alpine:3 sh -ec '
+          tar -czf "/backups/$1.partial" -C /data .
+          mv "/backups/$1.partial" "/backups/$1"
+        ' sh "$backup_name"
+    )
+
+    echo "Backup saved to $BACKUP_DIR/$backup_name"
   else
-    echo "==> Skipping SQLite backup"
+    echo "==> Skipping database and photo backup"
   fi
 
   echo "==> Run DB migrations"
