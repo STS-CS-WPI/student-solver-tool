@@ -4,6 +4,7 @@ import * as React from "react";
 import {
   flexRender,
   getCoreRowModel,
+  type ExpandedState,
   getFacetedRowModel,
   getFacetedUniqueValues,
   getFilteredRowModel,
@@ -31,6 +32,8 @@ import {
   DataTableToolbar,
   type DataTableToolbarProps,
 } from "./data-table-toolbar";
+import { Button } from "../ui/button";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { Checkbox } from "../ui/checkbox";
 import {
   ManagementTableToolbar,
@@ -127,6 +130,7 @@ export function DataTable<TData, TValue>({
     columns: tableColumns,
     getRowId: management ? variantProps.getRowId : undefined,
     state: {
+      expanded,
       sorting,
       columnVisibility,
       rowSelection,
@@ -138,6 +142,8 @@ export function DataTable<TData, TValue>({
       },
     },
     enableRowSelection: true,
+    getRowCanExpand: () => !!renderExpandedRow,
+    onExpandedChange: setExpanded,
     onRowSelectionChange: setRowSelection,
     onSortingChange: setSorting,
     onColumnFiltersChange: (updater) => {
