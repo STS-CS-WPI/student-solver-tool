@@ -149,7 +149,7 @@ async function main() {
       termId: term.id,
       comments: "Prefer morning labs.",
       timesAvailable: {
-        create: [{ day: "F", hour: 12 }],
+        create: [12, 12.25, 12.5, 12.75].map((hour) => ({ day: "F", hour })),
       },
       qualifiedForSections: {
         create: [{ sectionId: discrete.id }, { sectionId: algorithms.id }],

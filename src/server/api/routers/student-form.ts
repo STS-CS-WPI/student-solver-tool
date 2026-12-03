@@ -150,7 +150,7 @@ export const studentFormRoute = createTRPCRouter({
           .array(
             z.object({
               day: z.enum(["M", "T", "W", "R", "F"]),
-              hour: z.number(),
+              hour: z.number().min(0).lt(24).multipleOf(0.25),
             }),
           )
           .optional(),
