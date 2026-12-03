@@ -97,13 +97,13 @@ export function SectionInfoCard({ section }: SectionInfoCardProps) {
                 weekdays={WEEKDAYS}
                 startHour={8}
                 endHour={22}
-                resolution={60}
+                resolution={30}
                 appearance={coverageAppearance}
               />
               <section>
                 <div className="text-muted-foreground">
-                  Coverage: <strong>{percent}%</strong> ({totalCovered}/
-                  {totalNeeded} hrs)
+                  Coverage: <strong>{percent}%</strong> ({totalCovered / 4}/
+                  {totalNeeded / 4} hrs)
                 </div>
                 <div className="text-muted-foreground">
                   Meeting pattern: {section.meetingPattern}

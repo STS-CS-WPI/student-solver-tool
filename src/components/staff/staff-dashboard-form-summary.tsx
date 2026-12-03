@@ -60,7 +60,7 @@ const StaffDashboardFormSumary: React.FC<StaffDashboardFormSummaryProps> = ({
                 weekdays={WEEKDAYS}
                 startHour={8}
                 endHour={22}
-                resolution={60}
+                resolution={30}
                 selection={timesAvailable}
               />
             </div>

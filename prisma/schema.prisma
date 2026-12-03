@@ -197,7 +197,7 @@ model ProfessorPreferenceAvoidedStaff {
 
 model StaffAvailableHour {
   id                String           @id @default(uuid())
-  hour              Int
+  hour              Float
   day               Day
   StaffPreference   StaffPreference? @relation(fields: [staffPreferenceId], references: [id])
   staffPreferenceId String?
@@ -205,7 +205,7 @@ model StaffAvailableHour {
 
 model SectionNeededHour {
   id                    String               @id @default(uuid())
-  hour                  Int
+  hour                  Float
   day                   Day
   ProfessorPreference   ProfessorPreference? @relation(fields: [professorPreferenceId], references: [id])
   professorPreferenceId String?

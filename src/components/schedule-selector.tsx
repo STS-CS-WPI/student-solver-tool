@@ -46,7 +46,15 @@ export interface ScheduleSelectorProps {
   };
 }
 
-type Drag = { pointerId: number; start: number; end: number; select: boolean };
+type Drag = {
+  pointerId: number;
+  start: number;
+  end: number;
+  startX: number;
+  startY: number;
+  hasPreviewedRange: boolean;
+  select: boolean;
+};
 
 const hourFormatter = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
@@ -90,7 +98,11 @@ function createRows({
           const slot = { day, hour: minute / 60 };
           return {
             slot,
-            key: slotToKey(slot),
+            // One display block can cover several stored quarter-hour slots.
+            parts: Array.from({ length: resolution / 15 }, (_, part) => {
+              const slot = { day, hour: (minute + part * 15) / 60 };
+              return { slot, key: slotToKey(slot) };
+            }),
             label: `${weekdayNames[day]}, ${formatTime(minute, true)} to ${formatTime(minute + resolution, true)}`,
           };
         }),
@@ -183,6 +195,8 @@ function ScheduleGrid({
   const [focusedSlot, setFocusedSlot] = useState(0);
   const [preview, setPreview] = useState<Drag | null>(null);
   const drag = useRef<Drag | null>(null);
+  const firstCell = useRef<HTMLDivElement>(null);
+  const lastCell = useRef<HTMLDivElement>(null);
   const onInspectSlot = onChange ? undefined : appearance?.onInspectSlot;
   const canInspect = onInspectSlot !== undefined;
   const inspectCallback = useRef(onInspectSlot);
@@ -209,11 +223,13 @@ function ScheduleGrid({
   const selected = new Map(selection.map((slot) => [slotToKey(slot), slot]));
 
   function commit(start: number, end: number, select: boolean) {
-    cells.forEach(({ slot, key }, index) => {
+    cells.forEach(({ parts }, index) => {
       if (!inRectangle(index, start, end, columnCount)) return;
 
-      if (select) selected.set(key, { ...slot });
-      else selected.delete(key);
+      for (const { slot, key } of parts) {
+        if (select) selected.set(key, { ...slot });
+        else selected.delete(key);
+      }
     });
     onChange?.([...selected.values()]);
   }
@@ -245,44 +261,88 @@ function ScheduleGrid({
       pointerId: event.pointerId,
       start: index,
       end: index,
-      select: !selected.has(cell.key),
+      startX: event.clientX,
+      startY: event.clientY,
+      hasPreviewedRange: false,
+      select: !cell.parts.every(({ key }) => selected.has(key)),
     };
     drag.current = next;
     setPreview(next);
     grid.setPointerCapture(event.pointerId);
   }
 
-  function handlePointerMove(event: PointerEvent<HTMLDivElement>) {
+  function slotAtPoint(clientX: number, clientY: number) {
+    const first = firstCell.current?.getBoundingClientRect();
+    const last = (
+      lastCell.current ?? firstCell.current
+    )?.getBoundingClientRect();
+    if (!first || !last) return null;
+
+    // The schedule has equal-width day columns and equal-height time rows.
+    // Clamp each axis so dragging outside the grid still reaches its edges.
+    const width = last.right - first.left;
+    const height = last.bottom - first.top;
+    if (width <= 0 || height <= 0) return null;
+    const column = Math.min(
+      columnCount - 1,
+      Math.max(0, Math.floor(((clientX - first.left) / width) * columnCount)),
+    );
+    const row = Math.min(
+      rows.length - 1,
+      Math.max(0, Math.floor(((clientY - first.top) / height) * rows.length)),
+    );
+    return row * columnCount + column;
+  }
+
+  function handlePointerMove(event: globalThis.PointerEvent) {
     const current = drag.current;
     if (!current || current.pointerId !== event.pointerId) return;
 
-    const end = slotAt(
-      document.elementFromPoint(event.clientX, event.clientY),
-      event.currentTarget,
-    );
+    const end = slotAtPoint(event.clientX, event.clientY);
     if (end === null || end === current.end) return;
 
-    const next = { ...current, end };
+    const next = { ...current, end, hasPreviewedRange: true };
     drag.current = next;
     setPreview(next);
   }
 
-  function finishDrag(event: PointerEvent<HTMLDivElement>, save: boolean) {
-    const current = drag.current;
-    if (!current || current.pointerId !== event.pointerId) return;
+  useLayoutEffect(() => {
+    if (!onChange) return;
 
-    drag.current = null;
-    setPreview(null);
-    if (save) {
-      const end = slotAt(
-        document.elementFromPoint(event.clientX, event.clientY),
-        event.currentTarget,
-      );
-      const lastSlot = end ?? current.end;
-      setFocusedSlot(lastSlot);
-      commit(current.start, lastSlot, current.select);
+    function cancelDrag() {
+      drag.current = null;
+      setPreview(null);
     }
-  }
+
+    function handleRelease(event: globalThis.PointerEvent) {
+      const current = drag.current;
+      if (!current || current.pointerId !== event.pointerId) return;
+
+      cancelDrag();
+      if (event.type === "pointercancel") return;
+
+      // Preserve the preview once the drag has highlighted a range.
+      const end =
+        !current.hasPreviewedRange &&
+        (event.clientX !== current.startX || event.clientY !== current.startY)
+          ? (slotAtPoint(event.clientX, event.clientY) ?? current.end)
+          : current.end;
+      setFocusedSlot(end);
+      commit(current.start, end, current.select);
+    }
+
+    // Listen outside the grid as well, in case it loses pointer capture.
+    window.addEventListener("pointermove", handlePointerMove, true);
+    window.addEventListener("pointerup", handleRelease, true);
+    window.addEventListener("pointercancel", handleRelease, true);
+    window.addEventListener("blur", cancelDrag);
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove, true);
+      window.removeEventListener("pointerup", handleRelease, true);
+      window.removeEventListener("pointercancel", handleRelease, true);
+      window.removeEventListener("blur", cancelDrag);
+    };
+  });
 
   function moveFocus(event: KeyboardEvent<HTMLElement>, index: number) {
     const column = index % columnCount;
@@ -313,10 +373,10 @@ function ScheduleGrid({
     }
 
     event.preventDefault();
-    event.currentTarget
+    const cell = event.currentTarget
       .closest('[role="grid"]')
-      ?.querySelector<HTMLElement>(`[data-slot="${next}"]`)
-      ?.focus();
+      ?.querySelector<HTMLElement>(`[data-slot="${next}"]`);
+    (cell?.querySelector("button") ?? cell)?.focus();
   }
 
   function inspect(source: "pointer" | "focus", index: number | null) {
@@ -340,7 +400,6 @@ function ScheduleGrid({
           gridTemplateColumns: `auto repeat(${columnCount}, minmax(0, 1fr))`,
         }}
         onPointerDown={onChange ? handlePointerDown : undefined}
-        onPointerMove={onChange ? handlePointerMove : undefined}
         onPointerOver={
           onInspectSlot
             ? (event) =>
@@ -367,13 +426,6 @@ function ScheduleGrid({
                   slotAt(event.relatedTarget, event.currentTarget),
                 )
             : undefined
-        }
-        onPointerUp={onChange ? (event) => finishDrag(event, true) : undefined}
-        onPointerCancel={
-          onChange ? (event) => finishDrag(event, false) : undefined
-        }
-        onLostPointerCapture={
-          onChange ? (event) => finishDrag(event, false) : undefined
         }
       >
         <div role="row" className="col-span-full grid grid-cols-subgrid">
@@ -416,7 +468,7 @@ function ScheduleGrid({
                   </span>
                 )}
               </div>
-              {rowCells.map(({ key, label }, day) => {
+              {rowCells.map(({ parts, label }, day) => {
                 const index = row * columnCount + day;
                 const cellClass = cn(
                   "border-r-border/70 h-full min-h-0 border-r border-b",
@@ -434,36 +486,73 @@ function ScheduleGrid({
                 const inPreview =
                   preview &&
                   inRectangle(index, preview.start, preview.end, columnCount);
-                const pressed = inPreview ? preview.select : selected.has(key);
-                const status = appearance?.bySlot[key] ?? appearance?.default;
-                const statusLabel =
-                  status?.label ?? (pressed ? "Selected" : "Unselected");
+                const pressed = inPreview
+                  ? preview.select
+                  : parts.every(({ key }) => selected.has(key));
+                const partial =
+                  !inPreview &&
+                  !pressed &&
+                  parts.some(({ key }) => selected.has(key));
+                const statuses = appearance
+                  ? parts.map(
+                      ({ key }) => appearance.bySlot[key] ?? appearance.default,
+                    )
+                  : [];
+                const status = statuses[0];
+                const mixedStatus = statuses.some(
+                  (part) => part.label !== status?.label,
+                );
+                const statusLabel = mixedStatus
+                  ? statuses
+                      .map(
+                        (part, index) =>
+                          `${formatTime(parts[index]!.slot.hour * 60, true)}: ${part.label}`,
+                      )
+                      .join("; ")
+                  : (status?.label ??
+                    (partial
+                      ? "Partially selected"
+                      : pressed
+                        ? "Selected"
+                        : "Unselected"));
                 const selectedCellClass = cn(
                   cellClass,
-                  status?.className ??
-                    (pressed
-                      ? "bg-primary/85 hover:bg-primary"
-                      : "bg-muted hover:bg-muted/60"),
+                  mixedStatus
+                    ? "bg-muted-foreground/35"
+                    : (status?.className ??
+                        (pressed
+                          ? "bg-primary/85 hover:bg-primary"
+                          : partial
+                            ? "bg-primary/40 hover:bg-primary/60"
+                            : "bg-muted hover:bg-muted/60")),
                 );
 
                 return onChange ? (
                   <div
                     key={index}
                     role="gridcell"
+                    ref={
+                      index === 0
+                        ? firstCell
+                        : index === cells.length - 1
+                          ? lastCell
+                          : undefined
+                    }
+                    data-slot={index}
                     aria-selected={pressed}
-                    className="min-h-0"
+                    className="relative min-h-0 touch-none"
                   >
                     <button
                       type="button"
-                      data-slot={index}
                       tabIndex={index === focusedSlot ? 0 : -1}
                       aria-label={label}
-                      aria-pressed={pressed}
+                      title={partial ? `${label}, ${statusLabel}` : label}
+                      aria-pressed={partial ? "mixed" : pressed}
                       className={cn(
                         selectedCellClass,
-                        "focus-visible:outline-ring block w-full touch-none focus-visible:outline-1 focus-visible:-outline-offset-2",
+                        "focus-visible:outline-ring absolute inset-0 block w-full focus-visible:outline-1 focus-visible:-outline-offset-2",
                       )}
-                      style={status?.style}
+                      style={mixedStatus ? undefined : status?.style}
                       onFocus={() => setFocusedSlot(index)}
                       onKeyDown={(event) => moveFocus(event, index)}
                       onClick={(event) => {
@@ -485,13 +574,13 @@ function ScheduleGrid({
                     }
                     aria-selected={appearance ? undefined : pressed}
                     aria-label={`${label}, ${statusLabel}`}
-                    title={appearance ? statusLabel : undefined}
+                    title={appearance || partial ? statusLabel : undefined}
                     className={cn(
                       selectedCellClass,
                       onInspectSlot &&
                         "focus-visible:outline-ring focus-visible:outline-1 focus-visible:-outline-offset-2",
                     )}
-                    style={status?.style}
+                    style={mixedStatus ? undefined : status?.style}
                     onKeyDown={
                       onInspectSlot
                         ? (event) => moveFocus(event, index)

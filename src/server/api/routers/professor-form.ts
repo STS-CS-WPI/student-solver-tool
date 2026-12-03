@@ -166,7 +166,7 @@ export const professorFormRoute = createTRPCRouter({
               avoidedStaffId: z.array(z.string()),
               timesRequired: z.array(
                 z.object({
-                  hour: z.number(),
+                  hour: z.number().min(0).lt(24).multipleOf(0.25),
                   day: z.enum(["M", "T", "W", "R", "F"]),
                 }),
               ),

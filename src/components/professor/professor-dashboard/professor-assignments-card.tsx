@@ -109,7 +109,7 @@ const ProfessorAssignmentsCard: React.FC<ProfessorAssignmentsCardProps> = ({
                           weekdays={WEEKDAYS}
                           startHour={8}
                           endHour={22}
-                          resolution={60}
+                          resolution={30}
                           selection={staff.timesAvailable}
                         />
                       </HoverCardContent>

@@ -35,10 +35,10 @@ const FormEntryTimes: React.FC<FormEntryTimesProps> = ({
       });
       console.error("Failed to save form:", error);
     },
-    onSuccess: () => {
+    onSuccess: (_result, { weeklyAvailability }) => {
       toast.success("Form saved successfully");
       void utils.studentDashboard.invalidate();
-      onChange(selection);
+      onChange(weeklyAvailability ?? []);
       onNext();
     },
   });
@@ -63,13 +63,16 @@ const FormEntryTimes: React.FC<FormEntryTimesProps> = ({
         term
       </h2>
 
-      <div className="border-secondary rounded-lg border p-4 shadow-sm">
+      <div
+        className="border-secondary rounded-lg border p-4 shadow-sm"
+        inert={saveFormMutation.isPending}
+      >
         <ScheduleSelector
-          className="mx-auto max-w-lg [--schedule-hour-height:24px]"
+          className="mx-auto max-w-lg [--schedule-hour-height:56px]"
           weekdays={WEEKDAYS}
           startHour={8}
           endHour={22}
-          resolution={60}
+          resolution={30}
           selection={selection}
           onChange={setSelection}
         />

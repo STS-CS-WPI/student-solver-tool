@@ -40,11 +40,11 @@ export const SelectRequiredTimes: React.FC<SelectRequiredTimesProps> = ({
             </p>
             <div className="mx-auto w-full max-w-3xl">
               <ScheduleSelector
-                className="mx-auto max-w-lg [--schedule-hour-height:24px]"
+                className="mx-auto max-w-lg [--schedule-hour-height:56px]"
                 weekdays={WEEKDAYS}
                 startHour={8}
                 endHour={22}
-                resolution={60}
+                resolution={30}
                 selection={timesRequired}
                 onChange={onChange}
               />

@@ -85,7 +85,7 @@ export const CoursesCard: React.FC<CoursesCardProps> = ({
                         weekdays={WEEKDAYS}
                         startHour={8}
                         endHour={22}
-                        resolution={60}
+                        resolution={30}
                         selection={course.professorPreference.timesRequired}
                       />
                     </div>
