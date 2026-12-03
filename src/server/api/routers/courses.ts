@@ -205,6 +205,47 @@ export const courseRoute = createTRPCRouter({
       };
     }),
 
+  getAssignmentHistory: coordinatorProcedure
+    .input(z.object({ sectionId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      const section = await ctx.db.section.findUnique({
+        where: { id: input.sectionId },
+        select: { courseCode: true, term: true },
+      });
+      if (!section) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Course not found" });
+      }
+
+      return ctx.db.term.findMany({
+        where: {
+          createdAt: { lt: section.term.createdAt },
+          sections: { some: { courseCode: section.courseCode } },
+        },
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          year: true,
+          termLetter: true,
+          sections: {
+            where: { courseCode: section.courseCode },
+            orderBy: { courseSection: "asc" },
+            select: {
+              id: true,
+              courseSection: true,
+              professor: { select: { name: true, email: true } },
+              assignments: {
+                orderBy: { staff: { name: "asc" } },
+                select: {
+                  id: true,
+                  staff: { select: { name: true, email: true } },
+                },
+              },
+            },
+          },
+        },
+      });
+    }),
+
   getCourse: coordinatorProcedure
     .input(z.object({ id: z.string() }))
     .query(async ({ input: { id }, ctx }) => {
