@@ -35,14 +35,24 @@ The deploy script is in `./deploy`. Run `./deploy/deploy.sh -h` to see options.
   Select a release tag or full commit SHA with `./deploy/deploy.sh --ref <release-tag>` or `./deploy/deploy.sh --ref <full-commit-sha>`.
   The script checks out the selected commit and pulls its SHA-tagged images.
   If either image is unavailable, deployment stops before backup or migrations. Wait for both Docker jobs to pass and rerun.
-  There will be a backup of the sqlite db made in /home/backups automatically.
+  The script briefly stops the running app and archives the entire `sts_sqlite` volume, including the database and profile photos,
+  to `/home/backups/sts-data.<timestamp>.tar.gz`. It restarts the previously running container before migrations, even if the backup fails.
+  Backup failures stop deployment; files ending in `.partial` are incomplete and must not be restored.
+  The archive is readable only by root because it contains private user data.
   `/home/backups/` is a special directory that is backed up twice a day, and backups are kept for 60 days.
-  If you wish to skip this step and not back up the database before deployment, you can run the deploy script with the `--no-backup` flag.
+  If you wish to skip backing up the database and photos before deployment, you can run the deploy script with the `--no-backup` flag.
 
 Database migrations remain applied when deploying an older release.
 
 The deploy script runs off of git. If you get a message along the lines of 'fatal: detected dubious ownership in repository at /opt/sts',
 run the following command: `git config --global --add safe.directory /opt/sts`
+
+## Restore a backup
+
+Stop `sts` before restoring. Replace the contents of the `sts_sqlite` Docker volume with the contents of one completed
+`sts-data.<timestamp>.tar.gz` archive, then start the app with a version compatible with that database schema.
+Restore the whole archive together; do not merge it into existing data, which could leave stale SQLite journal files or mismatched photos.
+Older `prod.db.<timestamp>` backups contain only the database and cannot restore photos.
 
 ## Helpful commands
 
