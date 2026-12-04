@@ -34,18 +34,13 @@ nvm use       # switches to the node version
 
 #### Package Manager
 
-This project uses `pnpm` as the package manager. To install `pnpm`, run theses commands or visit their docs [here](https://pnpm.io/installation):
-
-```bash
-corepack enable
-corepack prepare pnpm@10.15.0 --activate
-```
+This project uses `pnpm` as the package manager. Install [pnpm](https://pnpm.io/installation) or run `npm install --global pnpm`.
 
 #### Verify
 
 ```bash
-node -v   # should be >=22
-pnpm -v   # should be >=10.15.0
+node -v   # matches the major version in .nvmrc
+pnpm -v   # matches packageManager in package.json
 ```
 
 ## Getting Started

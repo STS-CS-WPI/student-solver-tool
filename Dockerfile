@@ -1,13 +1,16 @@
 ##### BASE
-FROM node:22-bookworm-slim AS base
+FROM node:26-bookworm-slim AS base
 WORKDIR /app
 RUN apt-get update && apt-get install -y openssl && rm -rf /var/lib/apt/lists/*
-ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
-RUN corepack enable
+
+##### PNPM
+FROM base AS pnpm
+COPY package.json ./
+RUN npm install --global "$(node -p 'require("./package.json").packageManager')"
 
 ##### DEPS
-FROM base AS deps
-COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml .npmrc ./
+FROM pnpm AS deps
+COPY pnpm-lock.yaml* pnpm-workspace.yaml .npmrc ./
 # The postinstall script generates the Prisma client, but does not need migrations.
 COPY prisma/schema.prisma ./prisma/schema.prisma
 RUN pnpm install --frozen-lockfile
@@ -37,9 +40,9 @@ COPY --from=builder /app/.next/static ./.next/static
 CMD ["node", "server.js"]
 
 ##### MIGRATOR (has prisma cli)
-FROM base AS migrator
+FROM pnpm AS migrator
 COPY --from=deps /app/node_modules ./node_modules
-COPY package.json pnpm-workspace.yaml .npmrc ./
+COPY pnpm-workspace.yaml .npmrc ./
 COPY prisma/schema.prisma ./prisma/schema.prisma
 COPY prisma/migrations ./prisma/migrations
 CMD ["pnpm", "prisma", "migrate", "deploy"]
