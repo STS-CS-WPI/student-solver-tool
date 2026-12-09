@@ -57,9 +57,23 @@ const FormEntryQualifications: React.FC<FormEntryQualificationsProps> = ({
     },
   });
 
+  // Qualification is per course by default: the course checkbox covers every
+  // section of the course in the term. A course can be split to pick only
+  // some of its sections; saved forms open split where that was done.
   const [selectedSections, setSelectedSections] = useState<Set<string>>(
-    new Set(prevData),
+    () => new Set(prevData),
   );
+  const [splitCourses, setSplitCourses] = useState<Set<string>>(() => {
+    const saved = new Set(prevData);
+    return new Set(
+      courses
+        .filter((c) => {
+          const picked = c.sections.filter((s) => saved.has(s.id)).length;
+          return picked > 0 && picked < c.sections.length;
+        })
+        .map((c) => c.code),
+    );
+  });
   const [expandedDescriptions, setExpandedDescriptions] = useState<Set<string>>(
     () => new Set(),
   );
@@ -91,14 +105,35 @@ const FormEntryQualifications: React.FC<FormEntryQualificationsProps> = ({
     });
   }
 
-  function isSectionSelected(id: string) {
-    return selectedSections.has(id);
-  }
-
   function isCourseSelected(course: StudentFormCourse) {
     const ids = courseToSectionIds.get(course.code) ?? [];
     if (ids.length === 0) return false;
-    return ids.every((id) => selectedSections.has(id));
+    if (ids.every((id) => selectedSections.has(id))) return true;
+    return ids.some((id) => selectedSections.has(id)) ? "indeterminate" : false;
+  }
+
+  function toggleSection(sectionId: string) {
+    setSelectedSections((prev) => {
+      const next = new Set(prev);
+      if (next.has(sectionId)) next.delete(sectionId);
+      else next.add(sectionId);
+      return next;
+    });
+  }
+
+  function toggleSplit(course: StudentFormCourse) {
+    if (splitCourses.has(course.code)) {
+      // Link the sections again: qualified for one means qualified for all.
+      const ids = courseToSectionIds.get(course.code) ?? [];
+      if (ids.some((id) => selectedSections.has(id)))
+        setSelectedSections((prev) => new Set([...prev, ...ids]));
+    }
+    setSplitCourses((prev) => {
+      const next = new Set(prev);
+      if (next.has(course.code)) next.delete(course.code);
+      else next.add(course.code);
+      return next;
+    });
   }
 
   function toggleCourse(course: StudentFormCourse) {
@@ -116,15 +151,6 @@ const FormEntryQualifications: React.FC<FormEntryQualificationsProps> = ({
     });
   }
 
-  function toggleSection(sectionId: string) {
-    setSelectedSections((prev) => {
-      const next = new Set(prev);
-      if (next.has(sectionId)) next.delete(sectionId);
-      else next.add(sectionId);
-      return next;
-    });
-  }
-
   function toggleDescription(courseCode: string) {
     setExpandedDescriptions((prev) => {
       const next = new Set(prev);
@@ -136,12 +162,13 @@ const FormEntryQualifications: React.FC<FormEntryQualificationsProps> = ({
 
   function clearSelections() {
     setSelectedSections(new Set());
+    setSplitCourses(new Set());
   }
 
   return (
     <div className="space-y-4">
       <h2 className="mb-2 text-base font-semibold sm:text-lg md:text-xl">
-        Select courses and sections you are qualified to work for
+        Select courses you are qualified to work for
       </h2>
 
       <Button
@@ -155,6 +182,7 @@ const FormEntryQualifications: React.FC<FormEntryQualificationsProps> = ({
       <div className="grid max-h-[calc(100vh-25rem)] grid-cols-1 gap-4 overflow-y-auto pr-4">
         {courses.map((course) => {
           const courseSelected = isCourseSelected(course);
+          const split = splitCourses.has(course.code);
           return (
             <div key={course.code} className="rounded-lg border shadow-sm">
               <label
@@ -181,11 +209,23 @@ const FormEntryQualifications: React.FC<FormEntryQualificationsProps> = ({
                     {course.code} - {course.title}
                   </div>
                 </div>
+                {course.sections.length > 1 && (
+                  <Button
+                    variant="link"
+                    size="sm"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      toggleSplit(course);
+                    }}
+                  >
+                    {split ? "Same for all sections" : "Choose by section"}
+                  </Button>
+                )}
                 <Checkbox
                   id={course.code}
                   checked={courseSelected}
                   onCheckedChange={() => toggleCourse(course)}
-                  aria-label={`Select all sections for ${course.code}`}
+                  aria-label={`Select ${course.code}`}
                 />
               </label>
               {!isMobile && expandedDescriptions.has(course.code) && (
@@ -197,32 +237,34 @@ const FormEntryQualifications: React.FC<FormEntryQualificationsProps> = ({
 
               <div className="border-t p-3">
                 <ul className="space-y-2">
-                  {course.sections.map((section) => (
-                    <li
-                      key={section.id}
-                      className="hover:bg-input flex items-center justify-between rounded-md"
-                    >
-                      <label
-                        htmlFor={section.id}
-                        className="flex w-full items-center justify-between gap-3 p-2 text-left"
+                  {course.sections.map((section) => {
+                    const label = `${section.term}${section.courseSection} - ${section.instructor ?? "TBD"}`;
+                    if (!split)
+                      return (
+                        <li key={section.id} className="p-2 font-medium">
+                          {label}
+                        </li>
+                      );
+                    return (
+                      <li
+                        key={section.id}
+                        className="hover:bg-input flex items-center justify-between rounded-md"
                       >
-                        <div>
-                          <div className="font-medium">
-                            {section.term}
-                            {section.courseSection} -{" "}
-                            {section.instructor ?? "TBD"}
-                          </div>
-                        </div>
-                        <Checkbox
-                          id={section.id}
-                          checked={isSectionSelected(section.id)}
-                          onCheckedChange={() => toggleSection(section.id)}
-                          tabIndex={0}
-                          aria-label={`Select section ${section.term}${section.courseSection} for ${course.code}`}
-                        />
-                      </label>
-                    </li>
-                  ))}
+                        <label
+                          htmlFor={section.id}
+                          className="flex w-full items-center justify-between gap-3 p-2 text-left"
+                        >
+                          <div className="font-medium">{label}</div>
+                          <Checkbox
+                            id={section.id}
+                            checked={selectedSections.has(section.id)}
+                            onCheckedChange={() => toggleSection(section.id)}
+                            aria-label={`Select section ${section.term}${section.courseSection} for ${course.code}`}
+                          />
+                        </label>
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             </div>
