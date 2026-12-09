@@ -79,9 +79,32 @@ const FormEntryPreferences: React.FC<CoursePreferencesProps> = ({
       .filter((course) => course.sections.length > 0);
   }, [coursesProp, selectedSectionIds]);
 
-  // mapping holds at most one token per section
-  const [mapping, setMapping] =
-    useState<Record<string, TokenType | undefined>>(prevData);
+  // By default a token is placed on a course: sections of the same course in
+  // a term (taught by different professors) share one preference, so the
+  // token is stored on every selected section of that course. A course can be
+  // split to give its sections different preferences instead.
+  const [mapping, setMapping] = useState<Record<string, TokenType | undefined>>(
+    () => {
+      const initial: Record<string, TokenType | undefined> = {};
+      for (const course of filteredCourses)
+        for (const section of course.sections)
+          if (prevData[section.id]) initial[section.id] = prevData[section.id];
+      return initial;
+    },
+  );
+
+  // Courses whose sections get their own preferences. Saved forms open split
+  // when the sections of a course were given different tokens.
+  const [splitCourses, setSplitCourses] = useState<Set<string>>(
+    () =>
+      new Set(
+        filteredCourses
+          .filter(
+            (c) => new Set(c.sections.map((s) => prevData[s.id])).size > 1,
+          )
+          .map((c) => c.code),
+      ),
+  );
 
   // drag/drop handlers
   const [activeToken, setActiveToken] = useState<TokenType | null>(null);
@@ -109,19 +132,85 @@ const FormEntryPreferences: React.FC<CoursePreferencesProps> = ({
 
     if (!over) return;
 
-    const sectionId = over.id as string;
     const tokenType = active.id as TokenType;
+    const course = filteredCourses.find((c) => c.code === over.id);
+    if (course) setSectionTokens(course.sections, tokenType);
+    else setSectionTokens([{ id: over.id as string }], tokenType);
+  }
 
+  function getCourseToken(course: StudentFormCourse) {
+    const first = course.sections[0];
+    return first ? mapping[first.id] : undefined;
+  }
+
+  function setSectionTokens(
+    sections: { id: string }[],
+    tokenType: TokenType | undefined,
+  ) {
     setMapping((prev) => {
-      // prevent adding if same token already there
-      if (prev[sectionId] === tokenType) return prev;
-
-      // add token
-      return {
-        ...prev,
-        [sectionId]: tokenType,
-      };
+      const next = { ...prev };
+      for (const section of sections) {
+        if (tokenType) next[section.id] = tokenType;
+        else delete next[section.id];
+      }
+      return next;
     });
+  }
+
+  function toggleSplit(course: StudentFormCourse) {
+    if (splitCourses.has(course.code)) {
+      // Link the sections again, keeping the strongest token given to any.
+      const tokens = course.sections.map((s) => mapping[s.id]);
+      setSectionTokens(
+        course.sections,
+        tokens.includes("strong")
+          ? "strong"
+          : tokens.includes("prefer")
+            ? "prefer"
+            : undefined,
+      );
+    }
+    setSplitCourses((prev) => {
+      const next = new Set(prev);
+      if (next.has(course.code)) next.delete(course.code);
+      else next.add(course.code);
+      return next;
+    });
+  }
+
+  function renderToken(
+    token: TokenType | undefined,
+    label: string,
+    onRemove: () => void,
+  ) {
+    if (!token)
+      return (
+        <span className="text-muted-foreground text-sm">
+          Drop preference here
+        </span>
+      );
+    return (
+      <button
+        type="button"
+        onClick={onRemove}
+        className={`inline-flex cursor-pointer items-center gap-2 rounded-full px-3 py-1 text-xs font-medium ${
+          token === "strong"
+            ? "bg-indigo-200 text-indigo-800"
+            : "bg-blue-200 text-blue-800"
+        }`}
+        title="Remove preference"
+        aria-label={`Remove preference for ${label}`}
+      >
+        <span>
+          {token === "strong"
+            ? isMobile
+              ? "★ Strong"
+              : "★ Strongly Prefer"
+            : "Prefer"}
+        </span>
+        <span className="ml-1 text-xs leading-none font-bold">x</span>
+      </button>
+    );
   }
 
   function handleDragCancel() {
@@ -141,24 +230,16 @@ const FormEntryPreferences: React.FC<CoursePreferencesProps> = ({
     onBack();
   }
 
-  const usedStrong = Object.values(mapping).filter(
-    (v) => v === "strong",
-  ).length;
-  const usedPrefer = Object.values(mapping).filter(
-    (v) => v === "prefer",
-  ).length;
+  // A token is spent once per course and rank, however many of the course's
+  // sections it is on (the server counts the same way).
+  const usedCourses = (token: TokenType) =>
+    filteredCourses.filter((c) =>
+      c.sections.some((s) => mapping[s.id] === token),
+    ).length;
+  const usedStrong = usedCourses("strong");
+  const usedPrefer = usedCourses("prefer");
   const numStrongTokens = Math.max(0, allowedStrongTokens - usedStrong);
   const numPreferTokens = Math.max(0, allowedPreferTokens - usedPrefer);
-
-  function handleRemoveToken(sectionId: string) {
-    setMapping((prev) => {
-      const existing = prev[sectionId];
-      if (!existing) return prev;
-      const next = { ...prev };
-      delete next[sectionId];
-      return next;
-    });
-  }
 
   function toggleDescription(courseCode: string) {
     setExpandedDescriptions((prev) => {
@@ -171,6 +252,7 @@ const FormEntryPreferences: React.FC<CoursePreferencesProps> = ({
 
   function clearSelections() {
     setMapping({});
+    setSplitCourses(new Set());
   }
 
   return (
@@ -182,7 +264,7 @@ const FormEntryPreferences: React.FC<CoursePreferencesProps> = ({
         onDragCancel={handleDragCancel}
       >
         <h2 className="mb-2 text-base font-semibold sm:text-lg md:text-xl">
-          Drag preference tokens to sections you prefer to work for
+          Drag preference tokens to courses you prefer to work for
         </h2>
 
         {/* Token area */}
@@ -220,7 +302,7 @@ const FormEntryPreferences: React.FC<CoursePreferencesProps> = ({
           </div>
           {!isMobile && (
             <div className="text-muted-foreground text-sm">
-              Drag a preference onto a section
+              Drag a preference onto a course
             </div>
           )}
         </div>
@@ -235,92 +317,88 @@ const FormEntryPreferences: React.FC<CoursePreferencesProps> = ({
 
         {/* Section List */}
         <div className="grid max-h-[calc(100vh-31rem)] grid-cols-1 gap-4 overflow-y-auto pr-4">
-          {filteredCourses.map((course) => (
-            <div
-              key={course.code}
-              className="border-secondary bg-background rounded-lg border shadow-sm"
-            >
-              <div className="rounded-md p-4">
-                <div className="flex items-center gap-2 text-lg font-medium">
-                  <Button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (isMobile) {
-                        setDrawerCourse(course);
-                      } else {
-                        toggleDescription(course.code);
-                      }
-                    }}
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Course description for ${course.code}`}
-                  >
-                    <InfoIcon className="size-5" />
-                  </Button>
-                  <div>
-                    {course.code} - {course.title}
+          {filteredCourses.map((course) => {
+            const split = splitCourses.has(course.code);
+            const Card = split ? "div" : Droppable;
+            return (
+              <Card
+                key={course.code}
+                id={course.code}
+                className="border-secondary bg-background rounded-lg border shadow-sm"
+              >
+                <div className="flex items-center justify-between gap-4 rounded-md p-4">
+                  <div className="flex items-center gap-2 text-lg font-medium">
+                    <Button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (isMobile) {
+                          setDrawerCourse(course);
+                        } else {
+                          toggleDescription(course.code);
+                        }
+                      }}
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Course description for ${course.code}`}
+                    >
+                      <InfoIcon className="size-5" />
+                    </Button>
+                    <div>
+                      {course.code} - {course.title}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {course.sections.length > 1 && (
+                      <Button
+                        variant="link"
+                        size="sm"
+                        onClick={() => toggleSplit(course)}
+                      >
+                        {split ? "Same for all sections" : "Choose by section"}
+                      </Button>
+                    )}
+                    {!split &&
+                      renderToken(getCourseToken(course), course.code, () =>
+                        setSectionTokens(course.sections, undefined),
+                      )}
                   </div>
                 </div>
-              </div>
-              {!isMobile && expandedDescriptions.has(course.code) && (
-                <div
-                  className="bg-secondary border-t px-4 py-3 text-sm"
-                  dangerouslySetInnerHTML={{ __html: course.description }}
-                />
-              )}
+                {!isMobile && expandedDescriptions.has(course.code) && (
+                  <div
+                    className="bg-secondary border-t px-4 py-3 text-sm"
+                    dangerouslySetInnerHTML={{ __html: course.description }}
+                  />
+                )}
 
-              <div className="border-t p-3">
-                <ul className="space-y-2">
-                  {course.sections.map((section) => (
-                    <li key={section.id}>
-                      <Droppable
-                        id={section.id}
-                        className="flex items-center justify-between rounded-md p-2"
-                      >
-                        <div>
-                          <div className="font-medium">
-                            {section.term}
-                            {section.courseSection} -{" "}
-                            {section.instructor ?? "TBD"}
-                          </div>
-                        </div>
-                        <div className="flex gap-2">
-                          {mapping[section.id] ? (
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveToken(section.id)}
-                              className={`inline-flex cursor-pointer items-center gap-2 rounded-full px-3 py-1 text-xs font-medium ${
-                                mapping[section.id] === "strong"
-                                  ? "bg-indigo-200 text-indigo-800"
-                                  : "bg-blue-200 text-blue-800"
-                              }`}
-                              title="Remove preference"
-                              aria-label={`Remove preference for ${section.term}${section.courseSection}`}
+                <div className="border-t p-3">
+                  <ul className="space-y-2">
+                    {course.sections.map((section) => {
+                      const label = `${section.term}${section.courseSection} - ${section.instructor ?? "TBD"}`;
+                      return (
+                        <li key={section.id}>
+                          {split ? (
+                            <Droppable
+                              id={section.id}
+                              className="flex items-center justify-between rounded-md p-2"
                             >
-                              <span>
-                                {mapping[section.id] === "strong"
-                                  ? isMobile
-                                    ? "★ Strong"
-                                    : "★ Strongly Prefer"
-                                  : "Prefer"}
-                              </span>
-                              <span className="ml-1 text-xs leading-none font-bold">
-                                x
-                              </span>
-                            </button>
+                              <div className="font-medium">{label}</div>
+                              {renderToken(
+                                mapping[section.id],
+                                `${section.term}${section.courseSection}`,
+                                () => setSectionTokens([section], undefined),
+                              )}
+                            </Droppable>
                           ) : (
-                            <span className="text-muted-foreground text-sm">
-                              Drop preference here
-                            </span>
+                            <div className="p-2 font-medium">{label}</div>
                           )}
-                        </div>
-                      </Droppable>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          ))}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              </Card>
+            );
+          })}
         </div>
 
         <div className="mt-4 flex justify-between">

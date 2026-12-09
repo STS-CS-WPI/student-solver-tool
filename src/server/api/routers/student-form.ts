@@ -267,23 +267,36 @@ export const studentFormRoute = createTRPCRouter({
               where: { staffPreferenceId: staffPref.id },
             });
 
-            const preferCount = Object.entries(sectionPreferences).filter(
-              ([, rank]) => rank === "prefer",
-            ).length;
-            if (preferCount > allowedPreferTokens) {
+            // Tokens are spent per course, not per section: all sections of a
+            // course in a term share one preference.
+            const preferredSections = await tx.section.findMany({
+              where: {
+                termId: term.id,
+                id: { in: Object.keys(sectionPreferences) },
+              },
+              select: { id: true, courseCode: true },
+            });
+            const courseCodeOf = new Map(
+              preferredSections.map((s) => [s.id, s.courseCode]),
+            );
+            const coursesWithRank = (rank: "prefer" | "strong") =>
+              new Set(
+                Object.entries(sectionPreferences)
+                  .filter(([, r]) => r === rank)
+                  .map(([id]) => courseCodeOf.get(id) ?? id),
+              ).size;
+
+            if (coursesWithRank("prefer") > allowedPreferTokens) {
               throw new TRPCError({
                 code: "BAD_REQUEST",
-                message: `Cannot prefer more than ${allowedPreferTokens} sections.`,
+                message: `Cannot prefer more than ${allowedPreferTokens} courses.`,
               });
             }
 
-            const strongPreferCount = Object.entries(sectionPreferences).filter(
-              ([, rank]) => rank === "strong",
-            ).length;
-            if (strongPreferCount > allowedStrongTokens) {
+            if (coursesWithRank("strong") > allowedStrongTokens) {
               throw new TRPCError({
                 code: "BAD_REQUEST",
-                message: `Cannot strongly prefer more than ${allowedStrongTokens} sections.`,
+                message: `Cannot strongly prefer more than ${allowedStrongTokens} courses.`,
               });
             }
 
