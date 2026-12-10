@@ -1,7 +1,7 @@
+import { DatabaseSync } from "node:sqlite";
 import { type NextRequest, NextResponse } from "next/server";
 import { createNodeSQLiteExecutor } from "@prisma/studio-core/data/node-sqlite";
 import { serializeError } from "@prisma/studio-core/data/bff";
-import DatabaseSync from "better-sqlite3";
 import { env } from "@/env";
 import { auth } from "@/server/auth";
 import { hasPermission } from "@/lib/permissions";
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
     }
 
     const dbPath = url.replace("file:", "");
-    const database = new DatabaseSync(dbPath);
+    using database = new DatabaseSync(dbPath, { timeout: 5_000 });
     const [error, results] =
       // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
       await createNodeSQLiteExecutor(database).execute(query);
