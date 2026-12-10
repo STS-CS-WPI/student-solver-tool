@@ -77,3 +77,66 @@ You can then copy the database to your local computer by running something like 
 ```bash
 scp <your username>@sts.cs.wpi.edu:/tmp/prod.db ./prisma/dev.db
 ```
+
+## Backups
+
+There are two kinds of SQLite backups. Both are written to `/home/backups`.
+
+- **Deploy:** every `./deploy/deploy.sh` (unless `--no-backup`). Named `prod.db.<timestamp>-predeploy`. If the backup fails, the deploy stops before migrations.
+- **Archive:** 12:00 on the 1st of every other month (Jan, Mar, ... Nov). Named `prod.db.<timestamp>-archive`. The newest 6 are kept and older ones are deleted.
+
+Both are taken by `deploy/backup.sh`. Deploy backups run it with `--label predeploy`, and archive backups are taken by a systemd timer that runs it with `--label archive`.
+
+### Manual backup
+
+```bash
+./deploy/backup.sh --label manual
+```
+
+This writes `prod.db.<timestamp>-manual`. Manual backups are never pruned.
+The script uses SQLite's online backup and checks the result, so it is safe to run while the app is up.
+If anything fails it exits with an error and does not leave a backup file behind.
+
+### Install the archive timer
+
+Run this once from `/opt/sts` (needs sudo):
+
+```bash
+sudo cp deploy/systemd/sts-backup-archive.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now sts-backup-archive.timer
+```
+
+To stop the archive backups, run `sudo systemctl disable --now sts-backup-archive.timer`.
+
+If the server is off at the scheduled time, the backup runs the next time it boots.
+
+### Check that it works
+
+```bash
+systemctl list-timers sts-backup-archive.timer     # shows the next run
+sudo systemctl start sts-backup-archive.service    # take an archive backup right now
+journalctl -u sts-backup-archive                   # logs, including errors
+ls -l /home/backups
+```
+
+A failed run shows up as `failed` in `systemctl status sts-backup-archive.service`.
+Nothing alerts you, so check this after the 1st of each backup month.
+
+### Restore a backup
+
+This will replace the live database be careful.
+To see the available backups, run `ls /home/backups`.
+
+```bash
+cd /opt/sts
+./deploy/restore.sh <backup file>
+```
+
+The script:
+
+- checks that the backup is a valid database before changing anything
+- asks you to type `yes` to continue
+- stops the app, saves the current database (and any journal files) to `/home/backups/before-restore-<timestamp>/`, and restores the backup
+- deletes leftover journal files so they can't corrupt the restored database
+- starts the app again, even if the restore fails

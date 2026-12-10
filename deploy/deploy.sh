@@ -94,17 +94,7 @@ main() {
   fi
 
   if [[ "$DO_BACKUP" == true ]]; then
-    echo "==> SQLite backup"
-    ts="$(date +%Y%m%d-%H%M%S)"
-
-    mkdir -p "$BACKUP_DIR"
-
-    docker run --rm \
-      -v sts_sqlite:/data \
-      -v "$BACKUP_DIR:/backups" \
-      alpine:3 sh -lc "cp -f /data/prod.db /backups/prod.db.$ts 2>/dev/null || true"
-
-    echo "Backup saved to $BACKUP_DIR/prod.db.$ts"
+    BACKUP_DIR="$BACKUP_DIR" "$APP_DIR/deploy/backup.sh" --label predeploy
   else
     echo "==> Skipping SQLite backup"
   fi
