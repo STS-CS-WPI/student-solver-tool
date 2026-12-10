@@ -130,12 +130,13 @@ To see the available backups, run `ls /home/backups`.
 
 ```bash
 cd /opt/sts
-export STS_IMAGE_TAG=<full-commit-sha>   # same value used for deploying
-docker compose stop sts
-
-# keeps the current db as prod.db.before-restore, then restores the chosen backup
-docker run --rm -v sts_sqlite:/data -v /home/backups:/backups alpine:3 sh -c \
-  'cp /data/prod.db /backups/prod.db.before-restore && cp /backups/<backup file> /data/prod.db'
-
-docker compose start sts
+./deploy/restore.sh <backup file>
 ```
+
+The script:
+
+- checks that the backup is a valid database before changing anything
+- asks you to type `yes` to continue
+- stops the app, saves the current database (and any journal files) to `/home/backups/before-restore-<timestamp>/`, and restores the backup
+- deletes leftover journal files so they can't corrupt the restored database
+- starts the app again, even if the restore fails
